@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, watch } from "node:fs";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -835,6 +835,7 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
     syncSession(true);
   });
 
+  const stopWatching = watchOutbox(ensureAgentState(options.stateDir).outboxDir, flushOutbox);
   const heartbeatTimer = setInterval(() => {
     flushOutbox();
     syncSession(true);
@@ -845,6 +846,7 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     clearInterval(heartbeatTimer);
+    stopWatching();
     wake?.dispose();
     syncSession(false);
     await bridge.disconnect();
@@ -1069,6 +1071,31 @@ function getCommandArgString(args: unknown, key: string): string | null {
 }
 
 /** Flush the sidecar disk outbox through its live bridge. */
+// Atomic publication renames a queued file into place. Coalesce notifications
+// and use the existing FIFO reader. The heartbeat covers missed events, old
+// files, retries and filesystems without watch support.
+export function watchOutbox(folder: string, flush: () => void): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  let watcher: ReturnType<typeof watch> | undefined;
+  const close = () => {
+    watcher?.close();
+    watcher = undefined;
+    clearTimeout(timer);
+  };
+  try {
+    watcher = watch(folder, { persistent: false }, (event, file) => {
+      if (!watcher || timer || event !== "rename" || !file?.endsWith(".json") ||
+          !existsSync(path.join(folder, file))) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (watcher) flush();
+      }, 10);
+    });
+    watcher.on("error", close);
+  } catch { close(); }
+  return close;
+}
+
 export function flushAgentOutbox(bridge: VDOBridge, stateDir: string): void {
   const blockedTargets = new Set<string>();
   for (const item of listQueuedAgentActions(stateDir)) {

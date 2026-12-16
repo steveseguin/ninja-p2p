@@ -15,6 +15,7 @@ import {
   createPeerNoticeEnvelope,
   getAgentStatus,
   flushAgentOutbox,
+  watchOutbox,
   handleSidecarHandoff,
   maybeHandleSidecarCommand,
   recordPeerNotice,
@@ -27,6 +28,24 @@ import { VDOBridge } from "../src/vdo-bridge.js";
 import { MessageBus } from "../src/message-bus.js";
 import { PeerRegistry } from "../src/peer-registry.js";
 import { DEFAULT_SSN_TOPIC } from "../src/social-stream.js";
+
+test("outbox wakes on new messages, keeps FIFO and stops on close", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-wake-"));
+  const folder = path.join(dir, "outbox");
+  watchOutbox(folder, () => assert.fail("missing folder"))();
+  mkdirSync(folder);
+  const seen: string[][] = [];
+  const close = watchOutbox(folder, () => seen.push(listQueuedAgentActions(dir).map(x => x.action.id)));
+  try {
+    const ids = ["first", "second"].map(text => queueAgentAction(dir, {kind:"chat",text}).id);
+    for (let i=0; i<100 && !seen.length; i++) await new Promise(resolve => setTimeout(resolve,10));
+    assert.deepEqual(seen[0], ids);
+    close();
+    queueAgentAction(dir, {kind:"chat",text:"third"});
+    await new Promise(resolve => setTimeout(resolve,50));
+    assert.equal(seen.length,1);
+  } finally { close(); rmSync(dir,{ recursive:true,force:true }); }
+});
 
 test("npm symlink commands run their entry points on Unix", { skip: process.platform === "win32" }, () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-bin-links-"));

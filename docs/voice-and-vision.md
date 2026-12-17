@@ -69,6 +69,11 @@ The defaults are `gpt-realtime-2.1` for voice and vision and `gpt-4.1-mini` for
 HTTPS text. Set `NINJA_CALL_MODEL` or `NINJA_TEXT_MODEL` in the server process to
 choose a compatible model available to your OpenAI project.
 
+To opt into GPT-6 Luna for HTTPS text, set `NINJA_TEXT_MODEL=gpt-6-luna` before
+starting the server. The server requests no reasoning for this exact model so
+the 800-token output budget is available for the reply. This does not change
+the voice model.
+
 Each call ends after five minutes. A server process permits one active call,
 up to six call attempts, and 30 HTTPS text requests. Restart it to begin another
 bounded session. Model usage is billed to your OpenAI account. The application

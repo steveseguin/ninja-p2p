@@ -386,6 +386,11 @@ export class VDOBridge extends EventEmitter {
 
   // ── Convenience Methods ──────────────────────────────────────────────────
 
+  /** Whether the transport is ready for a broadcast attempt. */
+  canBroadcastNow(): boolean {
+    return this.sdk !== null && this.canAttemptSDKSend();
+  }
+
   /** Send a chat message to everyone or a specific peer. */
   chat(text: string, to?: string): MessageEnvelope {
     if (to) {

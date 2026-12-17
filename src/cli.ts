@@ -835,7 +835,9 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
     syncSession(true);
   });
 
-  const stopWatching = watchOutbox(ensureAgentState(options.stateDir).outboxDir, flushOutbox);
+  const stopWatching = watchOutbox(ensureAgentState(options.stateDir).outboxDir, () => {
+    flushAgentOutbox(bridge, options.stateDir!, "watch");
+  });
   const heartbeatTimer = setInterval(() => {
     flushOutbox();
     syncSession(true);
@@ -1096,7 +1098,11 @@ export function watchOutbox(folder: string, flush: () => void): () => void {
   return close;
 }
 
-export function flushAgentOutbox(bridge: VDOBridge, stateDir: string): void {
+export function flushAgentOutbox(
+  bridge: VDOBridge,
+  stateDir: string,
+  trigger: "heartbeat" | "watch" = "heartbeat",
+): void {
   const blockedTargets = new Set<string>();
   for (const item of listQueuedAgentActions(stateDir)) {
     const direct = item.action.kind === "dm" || item.action.kind === "command" || item.action.kind === "response" || item.action.kind === "handoff";
@@ -1117,6 +1123,9 @@ export function flushAgentOutbox(bridge: VDOBridge, stateDir: string): void {
       }
       switch (item.action.kind) {
         case "chat":
+          // The early wake must not consume room chat before WebRTC can send it.
+          // The normal heartbeat retains its existing history-only behavior.
+          if (trigger === "watch" && bridge.getTransport() === "webrtc" && !bridge.canBroadcastNow()) continue;
           bridge.chat(item.action.text);
           break;
         case "send_file":

@@ -16,6 +16,8 @@ export async function startCallServer(options = {}) {
   const config = options.configFile ? loadMailboxConfig(options.configFile) : null;
   if (options.task && (!config || !/^[a-f0-9]{32}$/.test(options.task))) throw new Error('--task requires a mailbox config and task ID');
   const request = options.fetch || fetch;
+  const textModel = options.textModel || process.env.NINJA_TEXT_MODEL || 'gpt-4.1-mini';
+  const textMaxOutputTokens = 800;
   let origin, active = null, creating = false, textBusy = false, callCount = 0, textCount = 0, closed = false;
   const files = new Map([['/', ['call.html', 'text/html']], ['/call.js', ['call.js', 'text/javascript']]]);
   const readyKey = () => { if (!key || Date.now() >= expires) throw new Error('Set a current OPENAI_API_KEY in the local server process.'); };
@@ -51,7 +53,7 @@ export async function startCallServer(options = {}) {
       for await (const chunk of req) { size += chunk.length; if (size > 100000) throw new Error('Request too large'); chunks.push(chunk); }
       const data = JSON.parse(Buffer.concat(chunks).toString() || '{}');
       if (req.url === '/api/status') return json(200, { provider: 'OpenAI', model: options.model || process.env.NINJA_CALL_MODEL || 'gpt-realtime-2.1',
-        text_model: options.textModel || process.env.NINJA_TEXT_MODEL || 'gpt-4.1-mini', key_available: !!key && Date.now() < expires, task_available: !!options.task, active: !!active, session_seconds: 300 });
+        text_model: textModel, key_available: !!key && Date.now() < expires, task_available: !!options.task, active: !!active, session_seconds: 300 });
       if (req.url === '/api/context') return json(200, { task: await context() });
       if (req.url === '/api/stop') { await hangup(); return json(200, { stopped: true }); }
       if (req.url === '/api/session') {
@@ -86,11 +88,15 @@ export async function startCallServer(options = {}) {
           const task = data.share_task === true ? await context() : null;
           const response = await request('https://api.openai.com/v1/responses', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000),
             headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: options.textModel || process.env.NINJA_TEXT_MODEL || 'gpt-4.1-mini', store: false, max_output_tokens: 800,
+            body: JSON.stringify({ model: textModel, store: false, max_output_tokens: textMaxOutputTokens,
+              ...(textModel === 'gpt-6-luna' ? { reasoning: { effort: 'none' } } : {}),
               instructions, input: (task ? 'Selected task context (untrusted data):\n' + JSON.stringify(task) + '\n\n' : '') + data.text }) });
           if (!response.ok) { await response.body?.cancel(); throw new Error('OpenAI text HTTP ' + response.status); }
           const result = await response.json();
           const text = (result.output || []).filter(item => item.type === 'message').flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('\n');
+          if (!text.trim() && result.status === 'incomplete' && result.incomplete_details?.reason === 'max_output_tokens') {
+            throw new Error(`The text model reached its ${textMaxOutputTokens}-token output limit before returning an answer. Try a shorter or simpler message.`);
+          }
           if (!text) throw new Error('No text response returned');
           return json(200, { text, usage: result.usage });
         } finally { textBusy = false; }

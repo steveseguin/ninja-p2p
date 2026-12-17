@@ -412,6 +412,62 @@ test("direct outbox actions survive offline flushes and sidecar restart", () => 
   }
 });
 
+test("watch wake defers room chat until a WebRTC channel opens without deferring targeted work", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-outbox-opening-"));
+  try {
+    const bridge = makeBridge();
+    const channel = bridge as unknown as { sdk: object; dataChannelReadyUuids: Set<string> };
+    channel.sdk = {};
+    bridge.peers.addPeer(other.streamId, "uuid_opening");
+    const sent: MessageEnvelope[] = [];
+    bridge.bus.setSendDataFn((data, target) => {
+      if (!target && channel.dataChannelReadyUuids.size === 0) return false;
+      sent.push(data as MessageEnvelope);
+      return true;
+    });
+
+    const first = queueAgentAction(dir, { kind: "chat", text: "first" });
+    queueAgentAction(dir, { kind: "dm", target: other.streamId, text: "targeted" });
+    const second = queueAgentAction(dir, { kind: "chat", text: "second" });
+    flushAgentOutbox(bridge, dir, "watch");
+    assert.deepEqual(listQueuedAgentActions(dir).map(item => item.action.id), [first.id, second.id]);
+    assert.deepEqual(sent.map(item => item.payload), [{ text: "targeted" }]);
+    assert.equal(bridge.bus.historyCount, 1);
+
+    channel.dataChannelReadyUuids.add("uuid_opening");
+    flushAgentOutbox(bridge, dir, "watch");
+    flushAgentOutbox(bridge, dir);
+    assert.deepEqual(sent.map(item => item.payload), [{ text: "targeted" }, { text: "first" }, { text: "second" }]);
+    assert.equal(listQueuedAgentActions(dir).length, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("heartbeat keeps offline room-chat history and HTTP relay stays on the fast path", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-outbox-transport-"));
+  try {
+    const offline = makeBridge();
+    queueAgentAction(dir, { kind: "chat", text: "offline" });
+    flushAgentOutbox(offline, dir, "watch");
+    assert.equal(listQueuedAgentActions(dir).length, 1);
+    assert.equal(offline.bus.historyCount, 0);
+    flushAgentOutbox(offline, dir);
+    assert.equal(listQueuedAgentActions(dir).length, 0);
+    assert.equal(offline.bus.historyCount, 1);
+
+    const relay = new VDOBridge({ room: "ai-room", streamId: me.streamId, identity: me, transport: "http" });
+    const sent: MessageEnvelope[] = [];
+    relay.bus.setSendDataFn(data => { sent.push(data as MessageEnvelope); return true; });
+    queueAgentAction(dir, { kind: "chat", text: "relay" });
+    flushAgentOutbox(relay, dir, "watch");
+    assert.deepEqual(sent.map(item => item.payload), [{ text: "relay" }]);
+    assert.equal(listQueuedAgentActions(dir).length, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("malformed and unknown outbox records neither block valid work nor get deleted", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-outbox-invalid-"));
   try {

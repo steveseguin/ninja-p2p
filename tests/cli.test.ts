@@ -1011,3 +1011,82 @@ test("maybeHandleSidecarCommand get-file sends a file transfer and command respo
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+for (const transferKind of ["file", "image"] as const) {
+  test(`queued ${transferKind} survives local bridge disconnect and sends once on reconnect`, () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-file-offline-"));
+    try {
+      const filePath = path.join(dir, "synthetic.bin");
+      writeFileSync(filePath, Buffer.alloc(13000, 7));
+      const bridge = makeBridge();
+      const connection = bridge as unknown as { connected: boolean };
+      connection.connected = false;
+      const sent: MessageEnvelope[] = [];
+      bridge.bus.setSendDataFn(data => { sent.push(data as MessageEnvelope); return true; });
+      const action = queueAgentAction(dir, { kind: "send_file", target: other.streamId, filePath, transferKind });
+      flushAgentOutbox(bridge, dir);
+      flushAgentOutbox(bridge, dir);
+      assert.deepEqual(listQueuedAgentActions(dir).map(x=>x.action.id), [action.id]);
+      assert.deepEqual(sent, []);
+      assert.equal(getInboxSummary(dir).pending, 0);
+      connection.connected = true;
+      // The remote peer may still be disconnected; preserve the old behavior.
+      flushAgentOutbox(bridge, dir);
+      assert.deepEqual(listQueuedAgentActions(dir).map(x=>x.action.id), [action.id]);
+      assert.equal(getInboxSummary(dir).pending, 0);
+      bridge.peers.addPeer(other.streamId, "uuid_reconnected");
+      flushAgentOutbox(bridge, dir);
+      flushAgentOutbox(bridge, dir);
+      assert.deepEqual(sent.map(x=>x.type), ["file_offer","file_chunk","file_chunk","file_complete"]);
+      const offer = sent[0].payload as { transferId:string; size:number; kind:string; sha256:string };
+      assert.equal(offer.kind, transferKind);
+      assert.equal(offer.size, 13000);
+      for (const m of sent.slice(1)) assert.equal((m.payload as {transferId:string}).transferId, offer.transferId);
+      assert.equal((sent[3].payload as {sha256:string}).sha256, offer.sha256);
+      assert.equal(listQueuedAgentActions(dir).length, 0);
+      assert.equal(getInboxSummary(dir).pending, 0);
+    } finally { rmSync(dir, { recursive:true, force:true }); }
+  });
+}
+
+test("queued file with missing local path remains a permanent failure while offline", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-file-missing-"));
+  try {
+    const bridge = makeBridge();
+    (bridge as unknown as { connected: boolean }).connected = false;
+    queueAgentAction(dir, { kind:"send_file", target:other.streamId, filePath:path.join(dir,"missing"), transferKind:"file" });
+    flushAgentOutbox(bridge, dir);
+    assert.equal(listQueuedAgentActions(dir).length,0);
+    const failures = takeInboxMessages(dir,10,true);
+    assert.equal(failures.length,1);
+    const payload = failures[0].envelope.payload as { kind:string; error:string };
+    assert.equal(payload.kind,"file_send_failed");
+    assert.match(payload.error,/ENOENT/);
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});
+
+test("queued file is not retried after a partial send even with bridge-offline error text", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-file-partial-"));
+  try {
+    const filePath=path.join(dir,"synthetic.bin");
+    writeFileSync(filePath,Buffer.alloc(13000,7));
+    const bridge=makeBridge();
+    bridge.peers.addPeer(other.streamId,"uuid_other");
+    const attempts: string[]=[];
+    bridge.bus.setSendDataFn(data=>{
+      const type=(data as MessageEnvelope).type;
+      attempts.push(type);
+      if(type==="file_chunk") throw new Error("bridge is not connected");
+      return true;
+    });
+    queueAgentAction(dir,{kind:"send_file",target:other.streamId,filePath,transferKind:"file"});
+    flushAgentOutbox(bridge,dir);
+    flushAgentOutbox(bridge,dir);
+    assert.deepEqual(attempts,["file_offer","file_chunk"]);
+    assert.equal(listQueuedAgentActions(dir).length,0);
+    const failures=takeInboxMessages(dir,10,true);
+    assert.equal(failures.length,1);
+    assert.equal((failures[0].envelope.payload as {kind:string}).kind,"file_send_failed");
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});

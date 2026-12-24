@@ -15,6 +15,7 @@ import {
   createFailedFileAckPayload,
   createFileAckPayload,
   discardIncomingTransfer,
+  FileTransferBridgeOfflineError,
   sendFileFromPath,
   type CompletedTransferResult,
 } from "./file-transfer.js";
@@ -1135,7 +1136,8 @@ export function flushAgentOutbox(bridge: VDOBridge, stateDir: string): void {
         console.error(`[P2P] Outbox action ${item.action.id} remains queued:`, error);
         continue;
       }
-      if (item.action.kind === "send_file" && error instanceof Error && /peer is not connected/i.test(error.message)) {
+      if (item.action.kind === "send_file" && (error instanceof FileTransferBridgeOfflineError ||
+          (error instanceof Error && /peer is not connected/i.test(error.message)))) {
         continue;
       }
       storeInboxMessage(stateDir, createFileTransferEventEnvelope(bridge.identity, "file_send_failed", {

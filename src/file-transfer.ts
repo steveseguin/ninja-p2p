@@ -112,6 +112,11 @@ export function prepareFileTransferFromPath(filePath: string, kind: FileTransfer
   };
 }
 
+// Only this pre-offer condition is safe to retry from the disk outbox.
+export class FileTransferBridgeOfflineError extends Error {
+  constructor() { super("bridge is not connected"); }
+}
+
 export function sendPreparedFileTransfer(
   bridge: VDOBridge,
   targetStreamId: string,
@@ -119,7 +124,7 @@ export function sendPreparedFileTransfer(
   chunkSize = DEFAULT_TRANSFER_CHUNK_SIZE,
 ): FileOfferPayload {
   if (!bridge.isConnected()) {
-    throw new Error("bridge is not connected");
+    throw new FileTransferBridgeOfflineError();
   }
   if (!bridge.peers.isConnected(targetStreamId)) {
     throw new Error(`peer is not connected: ${targetStreamId}`);

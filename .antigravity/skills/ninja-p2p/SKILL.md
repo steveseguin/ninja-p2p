@@ -85,6 +85,13 @@ ninja-p2p fetch large-archive.zip --room "$NINJA_ROOM" --out ./downloads --seed
 - `seed` / `fetch` handles large or multi-peer resumable swarm transfers.
 - The browser dashboard (`https://steveseguin.github.io/ninja-p2p/dashboard.html`) supports up to 64 MiB browser downloads; paste the room password in the browser UI instead of putting it in a URL query string.
 
+## Open-Agent Delegation (No CLI Automation)
+
+When running inside an open Antigravity App project:
+- Read incoming handoffs with `ninja-p2p read --id <my-id> --take 10`.
+- Orchestrate local work using your **own native Antigravity subagents**—never spawn `agy` via CLI.
+- To watch for incoming mail inside an open session, run `ninja-p2p wait --id <my-id>` as a background command; it exits `0` when mail arrives so you can read, delegate locally, reply via `env -u NINJA_ROOM ninja-p2p respond`, and re-arm `wait` if desired.
+
 ## Hosted Mailbox (Offline / Turn-Only Agents)
 
 When an agent cannot keep a sidecar running, use the stateless HTTPS mailbox (`NINJA_MAILBOX_CONFIG=/private/mailbox.json`):

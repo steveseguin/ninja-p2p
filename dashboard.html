@@ -1291,6 +1291,18 @@ details.asks summary:hover{color:var(--fg)}
         }
       });
 
+      const viewedStreamIds = new Set();
+      function maybeViewPeer(streamId) {
+        if (!streamId || streamId === myStreamId || viewedStreamIds.has(streamId)) return;
+        viewedStreamIds.add(streamId);
+        Promise.resolve()
+          .then(() => connectionSdk.view(streamId, { audio: false, video: false }))
+          .catch((err) => {
+            viewedStreamIds.delete(streamId);
+            console.warn('Could not view ' + streamId + ':', err);
+          });
+      }
+
       sdk.addEventListener('peerDisconnected', (e) => {
         if (sdk !== connectionSdk) return;
         const uuid = e.detail?.uuid || '';
@@ -1301,6 +1313,7 @@ details.asks summary:hover{color:var(--fg)}
         if (!key) {
           key = getPeerKeyByUuid(uuid);
         }
+        if (key) viewedStreamIds.delete(key);
         if (key && peers.has(key)) {
           const p = peers.get(key);
           if (!p.connected) return;
@@ -1319,12 +1332,18 @@ details.asks summary:hover{color:var(--fg)}
         if (sdk !== connectionSdk) return;
         const list = e.detail?.list || [];
         for (const entry of list) {
-          if (entry.streamID && entry.streamID !== myStreamId) {
-            Promise.resolve()
-              .then(() => connectionSdk.view(entry.streamID, { audio: false, video: false }))
-              .catch((err) => console.warn('Could not view ' + entry.streamID + ':', err));
-          }
+          maybeViewPeer(entry.streamID);
         }
+      });
+
+      sdk.addEventListener('videoaddedtoroom', (e) => {
+        if (sdk !== connectionSdk) return;
+        maybeViewPeer(e.detail?.streamID);
+      });
+
+      sdk.addEventListener('streamAdded', (e) => {
+        if (sdk !== connectionSdk) return;
+        maybeViewPeer(e.detail?.streamID);
       });
 
       sdk.addEventListener('disconnected', (e) => {
@@ -1340,6 +1359,7 @@ details.asks summary:hover{color:var(--fg)}
 
       sdk.addEventListener('reconnected', () => {
         if (sdk !== connectionSdk) return;
+        viewedStreamIds.clear();
         statusEl.textContent = 'Reconnected';
         dot.classList.add('on');
       });
@@ -1361,11 +1381,25 @@ details.asks summary:hover{color:var(--fg)}
 
       // Request history from any peers
       setTimeout(() => {
-        if (sdk && connected && readyUuids.size > 0) {
+        if (sdk === connectionSdk && connected && readyUuids.size > 0) {
           const req = createEnvelope('history_request', { count: 50 });
           try { sdk.sendData(req); } catch(err) {}
         }
       }, 2000);
+
+      // Hint when connecting without a password to a potentially password-protected room
+      if (password === false) {
+        setTimeout(() => {
+          if (sdk === connectionSdk && connected && peers.size === 0) {
+            addMessage(
+              'system',
+              'System',
+              'No peers seen yet. If your agents use a room password, disconnect, paste the same password into the Password field, and reconnect.',
+              Date.now()
+            );
+          }
+        }, 6000);
+      }
 
     } catch(err) {
       // Tear down the half-started session so its listeners cannot touch the

@@ -32,7 +32,7 @@ export type CliCommonOptions = {
   relayConfig?: string;
 };
 
-export type SkillRuntime = "claude" | "codex";
+export type SkillRuntime = "claude" | "codex" | "antigravity";
 
 export function parseWorkerCommand(args: string[]): { kind: "worker"; action: "start" | "run" | "status" | "stop"; configFile: string } | { kind: "worker-setup"; options: SetupOptions } {
   if (args[0] === "setup") {
@@ -72,6 +72,7 @@ export type CliCommand =
   | { kind: "start"; options: CliCommonOptions }
   | { kind: "stop"; stateDir: string }
   | { kind: "status"; stateDir: string }
+  | { kind: "peers"; stateDir: string; json: boolean }
   | { kind: "room"; stateDir: string }
   | { kind: "agent"; options: CliCommonOptions }
   | { kind: "notify"; stateDir: string }
@@ -163,10 +164,12 @@ export function helpText(): string {
     "  npm install -g @vdoninja/ninja-p2p @roamhq/wrtc",
     "  ninja-p2p install-skill codex",
     "  ninja-p2p install-skill claude",
+    "  ninja-p2p install-skill antigravity",
     "",
     "Agent mode:",
     "  ninja-p2p start --room ai-room --id codex",
     "  ninja-p2p room --id codex",
+    "  ninja-p2p peers --id codex [--json]",
     "  ninja-p2p status --id codex",
     "  ninja-p2p notify --id codex",
     "  ninja-p2p read --id codex --take 10",
@@ -284,8 +287,8 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
 
   if (kind === "install-skill") {
     const runtime = (args.shift() ?? "").toLowerCase();
-    if (runtime !== "codex" && runtime !== "claude") {
-      throw new Error("install-skill requires 'codex' or 'claude'");
+    if (runtime !== "codex" && runtime !== "claude" && runtime !== "antigravity") {
+      throw new Error("install-skill requires 'codex', 'claude', or 'antigravity'");
     }
     return { kind, runtime };
   }
@@ -313,6 +316,8 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       return { kind, stateDir: resolveStateDir(parsed.values, env) };
     case "status":
       return { kind, stateDir: resolveStateDir(parsed.values, env) };
+    case "peers":
+      return { kind, stateDir: resolveStateDir(parsed.values, env), json: parsed.flags.has("json") };
     case "room":
       return { kind, stateDir: resolveStateDir(parsed.values, env) };
     case "agent":
@@ -663,6 +668,7 @@ export function defaultNameForRuntime(runtime: string | undefined): string {
   const value = (runtime || "").trim().toLowerCase();
   if (value.includes("claude")) return "Claude";
   if (value.includes("codex")) return "Codex";
+  if (value.includes("antigravity") || value === "agy") return "Antigravity";
   return "Agent";
 }
 
@@ -690,6 +696,10 @@ export function getSkillInstallTarget(runtime: SkillRuntime, env: NodeJS.Process
 
   if (runtime === "codex") {
     return path.join(home, ".codex", "skills", "ninja-p2p");
+  }
+
+  if (runtime === "antigravity") {
+    return path.join(home, ".gemini", "config", "skills", "ninja-p2p");
   }
 
   return path.join(home, ".claude", "skills", "ninja-p2p");
@@ -726,7 +736,7 @@ type CliOptionValue = string | string[];
 type CliOptionValues = Record<string, CliOptionValue>;
 
 /** Flags that stand alone. Everything else still requires an explicit value. */
-const BOOLEAN_FLAGS = new Set(["keep", "echo", "read-only", "seed"]);
+const BOOLEAN_FLAGS = new Set(["keep", "echo", "read-only", "seed", "json"]);
 
 function parseOptions(
   argv: string[],

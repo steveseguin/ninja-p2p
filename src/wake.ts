@@ -185,7 +185,8 @@ export class WakeRunner {
     // it would switch child CLI calls from the local outbox to a new connection.
     delete env.NINJA_ROOM;
     // Wake commands read untrusted peer text and use the local outbox, so they
-    // never need the relay's bearer token or room key.
+    // never need room passwords or the relay's bearer token / room key.
+    delete env.NINJA_PASSWORD;
     delete env.NINJA_RELAY_TOKEN;
     delete env.NINJA_RELAY_KEY;
     this.log(`[wake] ${batch.length} message(s) from ${env.NINJA_WAKE_FROM || "unknown"} -> ${this.config.command}`);

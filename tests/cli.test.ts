@@ -7,13 +7,18 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import {
+  buildAgentArgs,
+  buildAgentEnv,
+  buildDashboardUrl,
   buildMenuText,
   buildRoomText,
   buildSidecarCommandResponse,
   composeSidecarAgentProfile,
   createFileTransferEventEnvelope,
   createPeerNoticeEnvelope,
+  formatPeersTable,
   getAgentStatus,
+  getPeersReport,
   flushAgentOutbox,
   watchOutbox,
   handleSidecarHandoff,
@@ -1011,3 +1016,143 @@ test("maybeHandleSidecarCommand get-file sends a file transfer and command respo
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("buildAgentArgs keeps room passwords off process argv and passes them via buildAgentEnv", () => {
+  const base = {
+    room: "fleet-room",
+    streamId: "ag_cloud",
+    name: "Antigravity",
+    role: "agent",
+    password: "super-secret-room-pass" as string | false,
+    waitMs: 1500,
+    stateDir: "/tmp/ag_cloud",
+    sharedFolders: [],
+    wake: null,
+  };
+  const args = buildAgentArgs(base);
+  assert.ok(!args.includes("--password"), "secret password must not appear on child argv");
+  assert.ok(!args.includes("super-secret-room-pass"));
+  const env = buildAgentEnv(base, { PATH: "/usr/bin" });
+  assert.equal(env.NINJA_PASSWORD, "super-secret-room-pass");
+
+  const noPass = { ...base, password: false as const };
+  const noPassArgs = buildAgentArgs(noPass);
+  const idx = noPassArgs.indexOf("--password");
+  assert.ok(idx !== -1 && noPassArgs[idx + 1] === "false");
+  const noPassEnv = buildAgentEnv(noPass, { NINJA_PASSWORD: "ambient-secret" });
+  assert.equal(noPassEnv.NINJA_PASSWORD, undefined);
+});
+
+test("buildDashboardUrl never embeds non-false room passwords in query strings", () => {
+  const publicUrl = buildDashboardUrl("demo_room", false);
+  assert.match(publicUrl, /room=demo_room/);
+  assert.match(publicUrl, /password=false/);
+  assert.match(publicUrl, /autoconnect=true/);
+
+  const privateUrl = buildDashboardUrl("fleet_room", "top-secret-pass");
+  assert.match(privateUrl, /room=fleet_room/);
+  assert.doesNotMatch(privateUrl, /top-secret-pass/);
+  assert.doesNotMatch(privateUrl, /password=/);
+  assert.doesNotMatch(privateUrl, /autoconnect=/);
+});
+
+test("getPeersReport reports live, stopped, and stale sidecar states accurately without creating directories", () => {
+  const missingDir = path.join(os.tmpdir(), `ninja-p2p-missing-${Date.now()}`);
+  const missingReport = getPeersReport(missingDir);
+  assert.equal(missingReport.self.state, "stopped");
+  assert.equal(missingReport.knownCount, 0);
+  assert.match(formatPeersTable(missingReport), /sidecar: stopped/);
+  assert.throws(() => readdirSync(missingDir), "reading peers on a missing dir must not create it");
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-p2p-peers-"));
+  try {
+    const now = Date.now();
+    writeAgentSession(dir, {
+      pid: process.pid,
+      room: "fleet-room",
+      streamId: "ag_cloud",
+      name: "AG Cloud",
+      role: "agent",
+      connected: true,
+      startedAt: now - 5_000,
+      updatedAt: now,
+      skills: ["sidecar"],
+      topics: ["events"],
+    });
+    writePeersSnapshot(dir, [
+      {
+        streamId: "ag_macbook",
+        name: "MacBook AG",
+        role: "agent",
+        status: "online",
+        statusDetail: "ready",
+        agentProfile: { runtime: "antigravity", model: "gemini-neon" },
+        connected: true,
+        connectedAt: now - 3_000,
+        lastSeenAt: now - 1_000,
+      },
+      {
+        streamId: "ag_vps",
+        name: "VPS AG",
+        role: "agent",
+        status: "offline",
+        statusDetail: "",
+        agentProfile: { runtime: "antigravity" },
+        connected: false,
+        connectedAt: now - 60_000,
+        lastSeenAt: now - 30_000,
+      },
+    ]);
+
+    const live = getPeersReport(dir);
+    assert.equal(live.self.state, "live");
+    assert.equal(live.onlineCount, 1);
+    assert.equal(live.knownCount, 2);
+    assert.equal(live.peers[0].streamId, "ag_macbook");
+    assert.equal(live.peers[0].online, true);
+    assert.equal(live.peers[0].runtime, "antigravity");
+    const table = formatPeersTable(live, now);
+    assert.match(table, /self: ag_cloud \| room: fleet-room \| sidecar: live \| peers: 1 online \/ 2 known/);
+    assert.match(table, /ag_macbook\s+online\s+MacBook AG\s+antigravity/);
+    assert.match(table, /ag_vps\s+offline\s+VPS AG/);
+
+    // If session heartbeat goes stale, peers must not be reported as online.
+    writeAgentSession(dir, {
+      pid: process.pid,
+      room: "fleet-room",
+      streamId: "ag_cloud",
+      name: "AG Cloud",
+      role: "agent",
+      connected: true,
+      startedAt: now - 60_000,
+      updatedAt: now - 60_000,
+      skills: ["sidecar"],
+      topics: ["events"],
+    });
+    const stale = getPeersReport(dir);
+    assert.equal(stale.self.state, "stale");
+    assert.equal(stale.onlineCount, 0);
+    assert.equal(stale.peers[0].online, false);
+    assert.equal(stale.peers[0].reportedConnected, true);
+
+    // If sidecar PID is not running, peers must report stopped, not online.
+    writeAgentSession(dir, {
+      pid: 999_999_999,
+      room: "fleet-room",
+      streamId: "ag_cloud",
+      name: "AG Cloud",
+      role: "agent",
+      connected: true,
+      startedAt: now - 5_000,
+      updatedAt: now,
+      skills: ["sidecar"],
+      topics: ["events"],
+    });
+    const stopped = getPeersReport(dir);
+    assert.equal(stopped.self.state, "stopped");
+    assert.equal(stopped.onlineCount, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+

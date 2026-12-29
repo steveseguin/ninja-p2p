@@ -402,11 +402,14 @@ test("defaultStreamId creates a readable id", () => {
   assert.match(id, /^claude_code_[A-Za-z0-9_-]{6}$/);
 });
 
-test("runtime defaults pick friendly names and stable ids for Claude and Codex", () => {
+test("runtime defaults pick friendly names and stable ids for Claude, Codex, and Antigravity", () => {
   assert.equal(defaultNameForRuntime("claude-code"), "Claude");
   assert.equal(defaultNameForRuntime("codex-cli"), "Codex");
+  assert.equal(defaultNameForRuntime("antigravity"), "Antigravity");
+  assert.equal(defaultNameForRuntime("agy"), "Antigravity");
   assert.equal(defaultStreamIdForRuntime("Claude", "claude-code"), "claude");
   assert.equal(defaultStreamIdForRuntime("Codex", "codex-cli"), "codex");
+  assert.match(defaultStreamIdForRuntime("Antigravity", "antigravity"), /^antigravity_[A-Za-z0-9_-]{6}$/);
 });
 
 test("getSkillInstallTarget uses tool-specific user directories", () => {
@@ -417,6 +420,10 @@ test("getSkillInstallTarget uses tool-specific user directories", () => {
   assert.equal(
     getSkillInstallTarget("claude", { HOME: "/home/steve" } as NodeJS.ProcessEnv),
     path.join("/home/steve", ".claude", "skills", "ninja-p2p"),
+  );
+  assert.equal(
+    getSkillInstallTarget("antigravity", { HOME: "/home/steve" } as NodeJS.ProcessEnv),
+    path.join("/home/steve", ".gemini", "config", "skills", "ninja-p2p"),
   );
 });
 
@@ -431,6 +438,10 @@ test("getSkillInstallTargets includes a Codex compatibility copy", () => {
   assert.deepEqual(
     getSkillInstallTargets("claude", { HOME: "/home/steve" } as NodeJS.ProcessEnv),
     [path.join("/home/steve", ".claude", "skills", "ninja-p2p")],
+  );
+  assert.deepEqual(
+    getSkillInstallTargets("antigravity", { HOME: "/home/steve" } as NodeJS.ProcessEnv),
+    [path.join("/home/steve", ".gemini", "config", "skills", "ninja-p2p")],
   );
 });
 
@@ -452,8 +463,27 @@ test("parseCliArgs connect generates a room when omitted", () => {
   assert.equal(parsed.options.streamId, "claude");
 });
 
-test("parseCliArgs rejects invalid install-skill target", () => {
-  assert.throws(() => parseCliArgs(["install-skill", "mcp"]), /install-skill requires 'codex' or 'claude'/);
+test("parseCliArgs parses install-skill antigravity and rejects invalid targets", () => {
+  const parsed = parseCliArgs(["install-skill", "antigravity"]);
+  assert.equal(parsed.kind, "install-skill");
+  if (parsed.kind === "install-skill") {
+    assert.equal(parsed.runtime, "antigravity");
+  }
+  assert.throws(() => parseCliArgs(["install-skill", "mcp"]), /install-skill requires 'codex', 'claude', or 'antigravity'/);
+});
+
+test("parseCliArgs parses peers command with and without --json", () => {
+  const plain = parseCliArgs(["peers", "--id", "ag_cloud"], { HOME: "/home/steve" } as NodeJS.ProcessEnv);
+  assert.equal(plain.kind, "peers");
+  if (plain.kind === "peers") {
+    assert.equal(plain.json, false);
+    assert.equal(plain.stateDir, path.join("/home/steve", ".ninja-p2p", "ag_cloud"));
+  }
+  const asJson = parseCliArgs(["peers", "--id", "ag_cloud", "--json"], { HOME: "/home/steve" } as NodeJS.ProcessEnv);
+  assert.equal(asJson.kind, "peers");
+  if (asJson.kind === "peers") {
+    assert.equal(asJson.json, true);
+  }
 });
 
 test("parseCliArgs rejects notify without state-dir or id", () => {

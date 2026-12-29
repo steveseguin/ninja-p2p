@@ -164,6 +164,11 @@ async function main(argv: string[]): Promise<void> {
     case "status":
       console.log(JSON.stringify(getAgentStatus(parsed.stateDir), null, 2));
       return;
+    case "peers": {
+      const report = getPeersReport(parsed.stateDir);
+      console.log(parsed.json ? JSON.stringify(report, null, 2) : formatPeersTable(report));
+      return;
+    }
     case "room":
       console.log(buildRoomText(parsed.stateDir));
       return;
@@ -504,7 +509,12 @@ function installSkill(runtime: SkillRuntime): void {
       path.join(packageRoot, ".codex", "skills", "ninja-p2p"),
       path.join(packageRoot, ".agents", "skills", "ninja-p2p"),
     ]
-    : [path.join(packageRoot, ".claude", "skills", "ninja-p2p")];
+    : runtime === "antigravity"
+      ? [
+        path.join(packageRoot, ".antigravity", "skills", "ninja-p2p"),
+        path.join(packageRoot, ".agents", "skills", "ninja-p2p"),
+      ]
+      : [path.join(packageRoot, ".claude", "skills", "ninja-p2p")];
   const source = sourceCandidates.find((candidate) => existsSync(candidate));
   const targets = getSkillInstallTargets(runtime);
   const primaryTarget = getSkillInstallTarget(runtime);
@@ -518,11 +528,16 @@ function installSkill(runtime: SkillRuntime): void {
     cpSync(source, target, { recursive: true, force: true });
   }
 
+  const clientLabel = runtime === "codex"
+    ? "Codex"
+    : runtime === "antigravity"
+      ? "Antigravity"
+      : "Claude Code";
   console.log(`installed ${runtime} skill at ${primaryTarget}`);
   if (runtime === "codex" && targets.length > 1) {
     console.log(`installed Codex compatibility copy at ${targets[1]}`);
   }
-  console.log(`restart ${runtime === "codex" ? "Codex" : "Claude Code"} if it does not appear immediately`);
+  console.log(`restart ${clientLabel} if it does not appear immediately`);
 }
 
 function createBridge(options: CliCommonOptions, mode: "sidecar" | "interactive" | "oneshot" = "oneshot"): VDOBridge {
@@ -586,6 +601,7 @@ function startAgent(options: CliCommonOptions): void {
   const stderr = openSync(logFile, "a");
   const child = spawn(process.execPath, [resolveCliEntryPath(), "agent", ...buildAgentArgs(options)], {
     detached: true,
+    env: buildAgentEnv(options),
     stdio: ["ignore", stdout, stderr],
     windowsHide: true,
   });
@@ -668,6 +684,116 @@ export function getAgentStatus(stateDir: string): Record<string, unknown> {
     peers,
     logFile: path.join(stateDir, "agent.log"),
   };
+}
+
+export type PeerRosterEntry = {
+  streamId: string;
+  name: string;
+  role: string;
+  online: boolean;
+  reportedConnected: boolean;
+  status: string;
+  statusDetail: string;
+  runtime: string;
+  model: string;
+  connectedAt: number | null;
+  lastSeenAt: number | null;
+};
+
+export type PeersReport = {
+  stateDir: string;
+  room: string;
+  self: {
+    streamId: string;
+    pid: number | null;
+    running: boolean;
+    connected: boolean;
+    stale: boolean;
+    state: "live" | "stale" | "stopped";
+  };
+  onlineCount: number;
+  knownCount: number;
+  peers: PeerRosterEntry[];
+};
+
+export function getPeersReport(stateDir: string): PeersReport {
+  const session = readAgentSession(stateDir);
+  const inbox = session ? getInboxSummary(stateDir) : null;
+  const pid = session?.pid ?? null;
+  const running = pid !== null && isPidRunning(pid);
+  const connected = running && Boolean(inbox?.connected);
+  const stale = running && Boolean(inbox?.stale);
+  const state: "live" | "stale" | "stopped" = !running ? "stopped" : stale ? "stale" : "live";
+  const raw = readPeersSnapshot(stateDir);
+  const list = Array.isArray(raw) ? raw : [];
+  const peers: PeerRosterEntry[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const profile = record.agentProfile && typeof record.agentProfile === "object"
+      ? (record.agentProfile as Record<string, unknown>)
+      : null;
+    const reportedConnected = record.connected === true;
+    const online = state === "live" && reportedConnected;
+    peers.push({
+      streamId: typeof record.streamId === "string" ? record.streamId : "unknown",
+      name: typeof record.name === "string" ? record.name : (typeof record.streamId === "string" ? record.streamId : "unknown"),
+      role: typeof record.role === "string" ? record.role : "unknown",
+      online,
+      reportedConnected,
+      status: typeof record.status === "string" ? record.status : (online ? "online" : "offline"),
+      statusDetail: typeof record.statusDetail === "string" ? record.statusDetail : "",
+      runtime: typeof profile?.runtime === "string" ? profile.runtime : "",
+      model: typeof profile?.model === "string" ? profile.model : "",
+      connectedAt: typeof record.connectedAt === "number" ? record.connectedAt : null,
+      lastSeenAt: typeof record.lastSeenAt === "number" ? record.lastSeenAt : null,
+    });
+  }
+  peers.sort((a, b) => Number(b.online) - Number(a.online) || a.streamId.localeCompare(b.streamId));
+  return {
+    stateDir,
+    room: session?.room ?? inbox?.room ?? "",
+    self: {
+      streamId: session?.streamId ?? inbox?.streamId ?? path.basename(stateDir),
+      pid,
+      running,
+      connected,
+      stale,
+      state,
+    },
+    onlineCount: peers.filter((p) => p.online).length,
+    knownCount: peers.length,
+    peers,
+  };
+}
+
+export function formatPeersTable(report: PeersReport, nowMs: number = Date.now()): string {
+  const roomLabel = report.room || "(none)";
+  const header = `self: ${report.self.streamId} | room: ${roomLabel} | sidecar: ${report.self.state}${report.self.state === "live" && !report.self.connected ? " (connecting)" : ""} | peers: ${report.onlineCount} online / ${report.knownCount} known`;
+  if (report.peers.length === 0) {
+    return `${header}\nNo peers checked into this room yet.`;
+  }
+  const formatAgo = (ts: number | null): string => {
+    if (!ts) return "-";
+    const sec = Math.max(0, Math.round((nowMs - ts) / 1000));
+    if (sec < 60) return `${sec}s ago`;
+    if (sec < 3600) return `${Math.round(sec / 60)}m ago`;
+    return `${Math.round(sec / 3600)}h ago`;
+  };
+  const rows = [
+    ["ID", "STATE", "NAME", "RUNTIME", "STATUS", "LAST SEEN"],
+    ...report.peers.map((p) => [
+      p.streamId,
+      p.online ? "online" : (report.self.state === "live" ? "offline" : report.self.state),
+      p.name,
+      p.runtime || "-",
+      p.statusDetail ? `${p.status}: ${p.statusDetail}` : p.status,
+      formatAgo(p.lastSeenAt),
+    ]),
+  ];
+  const widths = rows[0].map((_, col) => Math.max(...rows.map((row) => row[col].length)));
+  const lines = rows.map((row) => row.map((cell, col) => cell.padEnd(widths[col])).join("  ").trimEnd());
+  return [header, ...lines].join("\n");
 }
 
 async function runAgent(options: CliCommonOptions): Promise<void> {
@@ -1677,7 +1803,17 @@ function getCommandPrefix(options: CliCommonOptions): string {
   return options.agentProfile?.runtime?.includes("claude") ? "/ninja-p2p" : "ninja-p2p";
 }
 
-function buildAgentArgs(options: CliCommonOptions): string[] {
+export function buildAgentEnv(options: CliCommonOptions, baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...baseEnv };
+  if (options.password === false) {
+    delete env.NINJA_PASSWORD;
+  } else {
+    env.NINJA_PASSWORD = String(options.password);
+  }
+  return env;
+}
+
+export function buildAgentArgs(options: CliCommonOptions): string[] {
   const args = [
     "--room", options.room,
     "--name", options.name,
@@ -1685,8 +1821,8 @@ function buildAgentArgs(options: CliCommonOptions): string[] {
     "--role", options.role,
     "--state-dir", options.stateDir ?? "",
   ];
-  if (options.password !== false) {
-    args.push("--password", String(options.password));
+  if (options.password === false) {
+    args.push("--password", "false");
   }
   if (options.transport) args.push("--transport", options.transport);
   if (options.relayConfig) args.push("--relay-config", path.resolve(options.relayConfig));
@@ -2107,10 +2243,12 @@ export const DASHBOARD_URL = "https://steveseguin.github.io/ninja-p2p/dashboard.
 export function buildDashboardUrl(room: string, password: string | false): string {
   const params = new URLSearchParams({
     room,
-    password: password === false ? "false" : password,
     name: "You",
-    autoconnect: "true",
   });
+  if (password === false) {
+    params.set("password", "false");
+    params.set("autoconnect", "true");
+  }
   return `${DASHBOARD_URL}?${params.toString()}`;
 }
 

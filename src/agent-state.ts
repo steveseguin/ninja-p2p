@@ -145,8 +145,7 @@ export function writePeersSnapshot(stateDir: string, peers: unknown): void {
 }
 
 export function readPeersSnapshot(stateDir: string): unknown {
-  const paths = ensureAgentState(stateDir);
-  return readJsonFile(paths.peersFile) ?? [];
+  return readJsonFile(path.join(path.resolve(stateDir), PEERS_FILE)) ?? [];
 }
 
 export function queueAgentAction(

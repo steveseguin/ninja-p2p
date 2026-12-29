@@ -74,6 +74,7 @@
     ".codex/skills/ninja-p2p",
     ".agents/skills/ninja-p2p",
     ".claude/skills/ninja-p2p",
+    ".antigravity/skills/ninja-p2p",
     "docs/cli.md",
     "docs/library.md"
   ],

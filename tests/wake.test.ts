@@ -134,8 +134,12 @@ test("WakeRunner removes an inherited room so child commands use the sidecar out
   }
 });
 
-test("WakeRunner keeps relay secrets out of commands that read peer text", async () => {
-  const previous = { token: process.env.NINJA_RELAY_TOKEN, key: process.env.NINJA_RELAY_KEY };
+test("WakeRunner keeps room password and relay secrets out of commands that read peer text", async () => {
+  const previous = {
+    password: process.env.NINJA_PASSWORD,
+    token: process.env.NINJA_RELAY_TOKEN,
+    key: process.env.NINJA_RELAY_KEY,
+  };
   const { runs, spawnFn } = makeFakeSpawn();
   const runner = new WakeRunner({
     config: { command: "echo hi", debounceMs: 1, limitPerMinute: 0 },
@@ -143,17 +147,24 @@ test("WakeRunner keeps relay secrets out of commands that read peer text", async
     spawnFn,
   });
   try {
+    process.env.NINJA_PASSWORD = "room-secret-password";
     process.env.NINJA_RELAY_TOKEN = "relay-token";
     process.env.NINJA_RELAY_KEY = "a".repeat(64);
     runner.notify(chat("wake up"));
     await delay(40);
     assert.equal(runs.length, 1);
+    assert.equal(runs[0].env.NINJA_PASSWORD, undefined);
     assert.equal(runs[0].env.NINJA_RELAY_TOKEN, undefined);
     assert.equal(runs[0].env.NINJA_RELAY_KEY, undefined);
+    assert.equal(process.env.NINJA_PASSWORD, "room-secret-password", "the parent environment must remain intact");
     assert.equal(process.env.NINJA_RELAY_TOKEN, "relay-token", "the parent environment must remain intact");
   } finally {
     runner.dispose();
-    for (const [name, value] of [["NINJA_RELAY_TOKEN", previous.token], ["NINJA_RELAY_KEY", previous.key]] as const) {
+    for (const [name, value] of [
+      ["NINJA_PASSWORD", previous.password],
+      ["NINJA_RELAY_TOKEN", previous.token],
+      ["NINJA_RELAY_KEY", previous.key],
+    ] as const) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }

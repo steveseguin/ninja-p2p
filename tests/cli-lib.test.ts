@@ -900,7 +900,7 @@ test("loadEnvFile parses KEY=VALUE lines with comments, export, quotes, and CRLF
         "NINJA_PASSWORD='top=secret#1'\n" +
         "NINJA_MODEL=gpt-5\n" +
         "EMPTY_VAL=\r\n",
-      "utf8",
+      { encoding: "utf8", mode: 0o600 },
     );
     const parsed = loadEnvFile(filePath);
     assert.deepEqual(parsed, {
@@ -913,6 +913,26 @@ test("loadEnvFile parses KEY=VALUE lines with comments, export, quotes, and CRLF
     });
 
     assert.throws(() => loadEnvFile(path.join(dir, "does-not-exist.env")), /Cannot read env file/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadEnvFile warns on POSIX when group/other permission bits are set", { skip: process.platform === "win32" }, () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-env-perm-"));
+  try {
+    const loosePath = path.join(dir, "loose.env");
+    writeFileSync(loosePath, "NINJA_ROOM=r\nNINJA_PASSWORD=secret\n", { encoding: "utf8", mode: 0o644 });
+    const looseWarnings: string[] = [];
+    loadEnvFile(loosePath, { warn: (msg) => looseWarnings.push(msg) });
+    assert.equal(looseWarnings.length, 1);
+    assert.match(looseWarnings[0], /chmod 600/);
+
+    const strictPath = path.join(dir, "strict.env");
+    writeFileSync(strictPath, "NINJA_ROOM=r\nNINJA_PASSWORD=secret\n", { encoding: "utf8", mode: 0o600 });
+    const strictWarnings: string[] = [];
+    loadEnvFile(strictPath, { warn: (msg) => strictWarnings.push(msg) });
+    assert.equal(strictWarnings.length, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -935,7 +955,7 @@ test("--env-file enforces precedence: CLI args > env-file > ambient process.env"
         "NINJA_RELAY_TOKEN=tok_file",
         `NINJA_RELAY_KEY=${"a".repeat(64)}`,
       ].join("\n"),
-      "utf8",
+      { encoding: "utf8", mode: 0o600 },
     );
     const ambient: NodeJS.ProcessEnv = {
       HOME: "/home/steve",

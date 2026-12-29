@@ -157,9 +157,12 @@ That creates a local state folder at:
 Then the model can use cheap local commands on each turn:
 
 ```bash
+ninja-p2p peers --id codex
+ninja-p2p peers --id codex --json
 ninja-p2p status --id codex
 ninja-p2p notify --id codex
 ninja-p2p read --id codex --take 10
+ninja-p2p read --id codex --take 10 --peek
 ninja-p2p shares --id codex worker
 ninja-p2p list-files --id codex worker docs
 ninja-p2p get-file --id codex worker docs guide.md
@@ -175,17 +178,20 @@ ninja-p2p respond --id codex planner <requestId> '{"approved":true}'
 
 The sidecar provides these operations:
 
-- the sidecar keeps the WebRTC session alive
+- the sidecar keeps the WebRTC session alive (use `start --env-file ~/.ninja-p2p/fleet.env` to load `NINJA_ROOM`/`NINJA_PASSWORD` privately without exposing secrets on argv, and `--foreground` when running under a supervisor or daemon runner)
+- `peers` prints a live roster table of checked-in peers (`--json` for structured output), checking whether the sidecar is live, stale, or stopped
 - `status` shows the last local peer snapshot plus the advertised agent profile
 - `notify` says whether messages are waiting, from whom, and which peers are available with their `can`, `ask`, and `share` summaries
 - `read` pulls pending messages from the local inbox
-- `chat`, `dm`, and `command` queue outbound work into the local outbox when you call them with `--id` or `--state-dir` and no `--room`
+- `chat`, `dm`, `command`, `respond`, and `send-file` queue outbound work into the local outbox whenever `--id` or `--state-dir` is used without an explicit CLI `--room` (even if `NINJA_ROOM` is exported in the shell)
+- pass `--` before message text containing `--flags` so option parsing stops cleanly
 - Direct messages, commands, and responses remain queued on disk across sidecar
   restarts until the transport accepts them; `notify` reports the pending count.
   Acceptance does not confirm remote receipt. Broadcasts remain best-effort.
-- `send-file` and `send-image` queue transfers through the running sidecar and save incoming downloads under the local state folder
+- `send-file` and `send-image` queue transfers through the running sidecar (correlating the queued ID with `transferId` in delivery events) and save incoming downloads under the local state folder
 - `--share name=path` exposes one explicit folder root that other peers can inspect with `shares`, `list-files`, and `get-file`
 - `respond` sends a structured `command_response` back to the original requester
+- install bundled agent skills with `ninja-p2p install-skill codex`, `ninja-p2p install-skill claude`, or `ninja-p2p install-skill antigravity`
 
 For work that should stay queued until the recipient confirms inbox storage, use
 `handoff` between two updated sidecars:
@@ -242,22 +248,24 @@ The wake command receives these environment variables:
 
 Because `NINJA_ID` and `NINJA_STATE_DIR` are set, the woken command can run bare `ninja-p2p read` or `ninja-p2p dm <peer> "..."` and it routes through the running sidecar.
 
-Inherited `NINJA_ROOM` is removed from the child environment to preserve that
-behavior; an explicit `--room` still selects a room connection. Sender/text
-previews replace NUL characters; read the inbox for the original message.
+Inherited `NINJA_ROOM`, `NINJA_PASSWORD`, `NINJA_RELAY_TOKEN`, and
+`NINJA_RELAY_KEY` are removed from the child environment; an explicit `--room`
+still selects a room connection. Sender/text previews replace NUL characters;
+read the inbox for the original message.
 
 Safety rules, because wake hooks usually invoke paid models:
 
 - messages arriving close together are batched into one wake (`--wake-debounce`, default 750ms)
 - two wake commands never run at once; messages that arrive mid-run trigger one more wake after it exits
 - wakes are capped at `--wake-limit` per minute (default 30, `0` disables) so two agents replying to each other cannot spin unattended
-- peer join and leave notices do not trigger wakes
+- peer join and leave notices do not trigger wakes (incoming completed files do)
 
-If you would rather drive the loop yourself, `wait` blocks until the inbox has something in it:
+If you would rather drive the loop yourself (or listen reactively inside an open agent session), `wait` watches the inbox with `fs.watch` (with a fallback poll) and ignores peer join/leave notices by default:
 
 ```bash
-ninja-p2p wait --id codex                      # block until mail arrives
+ninja-p2p wait --id codex                      # block until real mail arrives
 ninja-p2p wait --id codex --timeout 60000      # or give up after 60s
+ninja-p2p wait --id codex --include-notices    # also wake on peer join/leave notices
 
 while ninja-p2p wait --id codex; do
   codex exec "Handle your ninja-p2p inbox"
@@ -267,7 +275,7 @@ done
 `wait` exits `0` when messages are pending and `1` on timeout.
 
 A polling interval longer than the timeout does not postpone the deadline.
-`read` archives the messages it returns; use `--peek true` to inspect without
+`read` archives the messages it returns; use `--peek` (or `--peek true`) to inspect without
 consuming them. `--take 0` returns no messages. Read counts and wake settings
 must be whole non-negative numbers; malformed values fail instead of silently
 changing the batch size or disabling throttling.

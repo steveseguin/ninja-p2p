@@ -293,9 +293,12 @@ swarm path for larger files or repeated distribution.</p>
 <li>Windows: <code>%USERPROFILE%\.ninja-p2p\&lt;id&gt;</code></li>
 </ul>
 <p>Then the model can use cheap local commands on each turn:</p>
-<div class="codeblock"><span class="lang">bash</span><pre><code>ninja-p2p status --id codex
+<div class="codeblock"><span class="lang">bash</span><pre><code>ninja-p2p peers --id codex
+ninja-p2p peers --id codex --json
+ninja-p2p status --id codex
 ninja-p2p notify --id codex
 ninja-p2p read --id codex --take 10
+ninja-p2p read --id codex --take 10 --peek
 ninja-p2p shares --id codex worker
 ninja-p2p list-files --id codex worker docs
 ninja-p2p get-file --id codex worker docs guide.md
@@ -309,17 +312,20 @@ ninja-p2p command --id codex planner status
 ninja-p2p respond --id codex planner &lt;requestId&gt; '{&quot;approved&quot;:true}'</code></pre><button class="copy-btn" type="button" aria-label="Copy code"><svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></button></div>
 <p>The sidecar provides these operations:</p>
 <ul>
-<li>the sidecar keeps the WebRTC session alive</li>
+<li>the sidecar keeps the WebRTC session alive (use <code>start --env-file ~/.ninja-p2p/fleet.env</code> to load <code>NINJA_ROOM</code>/<code>NINJA_PASSWORD</code> privately without exposing secrets on argv, and <code>--foreground</code> when running under a supervisor or daemon runner)</li>
+<li><code>peers</code> prints a live roster table of checked-in peers (<code>--json</code> for structured output), checking whether the sidecar is live, stale, or stopped</li>
 <li><code>status</code> shows the last local peer snapshot plus the advertised agent profile</li>
 <li><code>notify</code> says whether messages are waiting, from whom, and which peers are available with their <code>can</code>, <code>ask</code>, and <code>share</code> summaries</li>
 <li><code>read</code> pulls pending messages from the local inbox</li>
-<li><code>chat</code>, <code>dm</code>, and <code>command</code> queue outbound work into the local outbox when you call them with <code>--id</code> or <code>--state-dir</code> and no <code>--room</code></li>
+<li><code>chat</code>, <code>dm</code>, <code>command</code>, <code>respond</code>, and <code>send-file</code> queue outbound work into the local outbox whenever <code>--id</code> or <code>--state-dir</code> is used without an explicit CLI <code>--room</code> (even if <code>NINJA_ROOM</code> is exported in the shell)</li>
+<li>pass <code>--</code> before message text containing <code>--flags</code> so option parsing stops cleanly</li>
 <li>Direct messages, commands, and responses remain queued on disk across sidecar
 restarts until the transport accepts them; <code>notify</code> reports the pending count.
 Acceptance does not confirm remote receipt. Broadcasts remain best-effort.</li>
-<li><code>send-file</code> and <code>send-image</code> queue transfers through the running sidecar and save incoming downloads under the local state folder</li>
+<li><code>send-file</code> and <code>send-image</code> queue transfers through the running sidecar (correlating the queued ID with <code>transferId</code> in delivery events) and save incoming downloads under the local state folder</li>
 <li><code>--share name=path</code> exposes one explicit folder root that other peers can inspect with <code>shares</code>, <code>list-files</code>, and <code>get-file</code></li>
 <li><code>respond</code> sends a structured <code>command_response</code> back to the original requester</li>
+<li>install bundled agent skills with <code>ninja-p2p install-skill codex</code>, <code>ninja-p2p install-skill claude</code>, or <code>ninja-p2p install-skill antigravity</code></li>
 </ul>
 <p>For work that should stay queued until the recipient confirms inbox storage, use
 <code>handoff</code> between two updated sidecars:</p>
@@ -387,26 +393,28 @@ Use the same <code>handoff</code>, <code>read</code>, <code>respond</code>, and 
 </tr>
 </tbody></table></div>
 <p>Because <code>NINJA_ID</code> and <code>NINJA_STATE_DIR</code> are set, the woken command can run bare <code>ninja-p2p read</code> or <code>ninja-p2p dm &lt;peer&gt; &quot;...&quot;</code> and it routes through the running sidecar.</p>
-<p>Inherited <code>NINJA_ROOM</code> is removed from the child environment to preserve that
-behavior; an explicit <code>--room</code> still selects a room connection. Sender/text
-previews replace NUL characters; read the inbox for the original message.</p>
+<p>Inherited <code>NINJA_ROOM</code>, <code>NINJA_PASSWORD</code>, <code>NINJA_RELAY_TOKEN</code>, and
+<code>NINJA_RELAY_KEY</code> are removed from the child environment; an explicit <code>--room</code>
+still selects a room connection. Sender/text previews replace NUL characters;
+read the inbox for the original message.</p>
 <p>Safety rules, because wake hooks usually invoke paid models:</p>
 <ul>
 <li>messages arriving close together are batched into one wake (<code>--wake-debounce</code>, default 750ms)</li>
 <li>two wake commands never run at once; messages that arrive mid-run trigger one more wake after it exits</li>
 <li>wakes are capped at <code>--wake-limit</code> per minute (default 30, <code>0</code> disables) so two agents replying to each other cannot spin unattended</li>
-<li>peer join and leave notices do not trigger wakes</li>
+<li>peer join and leave notices do not trigger wakes (incoming completed files do)</li>
 </ul>
-<p>If you would rather drive the loop yourself, <code>wait</code> blocks until the inbox has something in it:</p>
-<div class="codeblock"><span class="lang">bash</span><pre><code>ninja-p2p wait --id codex                      <span class="tok-c"># block until mail arrives</span>
+<p>If you would rather drive the loop yourself (or listen reactively inside an open agent session), <code>wait</code> watches the inbox with <code>fs.watch</code> (with a fallback poll) and ignores peer join/leave notices by default:</p>
+<div class="codeblock"><span class="lang">bash</span><pre><code>ninja-p2p wait --id codex                      <span class="tok-c"># block until real mail arrives</span>
 ninja-p2p wait --id codex --timeout 60000      <span class="tok-c"># or give up after 60s</span>
+ninja-p2p wait --id codex --include-notices    <span class="tok-c"># also wake on peer join/leave notices</span>
 
 while ninja-p2p wait --id codex; do
   codex exec &quot;Handle your ninja-p2p inbox&quot;
 done</code></pre><button class="copy-btn" type="button" aria-label="Copy code"><svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></button></div>
 <p><code>wait</code> exits <code>0</code> when messages are pending and <code>1</code> on timeout.</p>
 <p>A polling interval longer than the timeout does not postpone the deadline.
-<code>read</code> archives the messages it returns; use <code>--peek true</code> to inspect without
+<code>read</code> archives the messages it returns; use <code>--peek</code> (or <code>--peek true</code>) to inspect without
 consuming them. <code>--take 0</code> returns no messages. Read counts and wake settings
 must be whole non-negative numbers; malformed values fail instead of silently
 changing the batch size or disabling throttling.</p>

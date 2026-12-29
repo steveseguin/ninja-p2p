@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { createMessageId, generateRoomName, type AgentAsk, type AgentProfile } from "./protocol.js";
 import { parseSharedFolderSpecs, toSharedFolderSummaries, type SharedFolderConfig } from "./shared-folders.js";
@@ -739,10 +739,21 @@ export function getStateRoot(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(home, ".ninja-p2p");
 }
 
-export function loadEnvFile(filePath: string): Record<string, string> {
+export function loadEnvFile(
+  filePath: string,
+  options?: { warn?: (message: string) => void },
+): Record<string, string> {
   const resolved = path.resolve(filePath);
   let raw: string;
   try {
+    if (process.platform !== "win32") {
+      const mode = statSync(resolved).mode & 0o777;
+      if ((mode & 0o077) !== 0) {
+        (options?.warn ?? console.warn)(
+          `Warning: env file ${filePath} is readable by group or others (mode ${mode.toString(8)}); run: chmod 600 ${filePath}`,
+        );
+      }
+    }
     raw = readFileSync(resolved, "utf8");
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

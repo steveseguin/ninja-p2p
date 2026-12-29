@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
@@ -30,6 +32,7 @@ import {
   getSkillInstallTarget,
   getSkillInstallTargets,
   helpText,
+  loadEnvFile,
   parseCliArgs,
 } from "../src/cli-lib.js";
 
@@ -745,4 +748,234 @@ test("help text surfaces demo and doctor", () => {
   const text = helpText();
   assert.match(text, /ninja-p2p demo/);
   assert.match(text, /ninja-p2p doctor/);
+  assert.match(text, /--foreground/);
+  assert.match(text, /--env-file <path>/);
+  assert.match(text, /--include-notices/);
+});
+
+test("NINJA_ROOM in env does not hijack --id or NINJA_ID sidecar routing, while explicit --room still wins", () => {
+  const env = { HOME: "/home/steve", NINJA_ROOM: "ambient-room" } as NodeJS.ProcessEnv;
+
+  // --id with NINJA_ROOM in env routes to local sidecar state mode.
+  const chatViaId = parseCliArgs(["chat", "--id", "codex", "hello"], env);
+  assert.equal(chatViaId.kind, "chat");
+  if (chatViaId.kind === "chat") {
+    assert.equal(chatViaId.options.stateDir, path.join("/home/steve", ".ninja-p2p", "codex"));
+  }
+
+  const dmViaId = parseCliArgs(["dm", "--id", "codex", "claude", "ping"], env);
+  assert.equal(dmViaId.kind, "dm");
+  if (dmViaId.kind === "dm") {
+    assert.equal(dmViaId.options.stateDir, path.join("/home/steve", ".ninja-p2p", "codex"));
+  }
+
+  // NINJA_ID + NINJA_ROOM in env (no explicit --room) also routes to sidecar state mode.
+  const chatViaEnvId = parseCliArgs(["chat", "hello"], { ...env, NINJA_ID: "codex" });
+  assert.equal(chatViaEnvId.kind, "chat");
+  if (chatViaEnvId.kind === "chat") {
+    assert.equal(chatViaEnvId.options.stateDir, path.join("/home/steve", ".ninja-p2p", "codex"));
+  }
+
+  // Explicit --room on CLI with --id stays in one-shot mode.
+  const explicitRoom = parseCliArgs(["chat", "--room", "explicit-room", "--id", "codex", "hello"], env);
+  assert.equal(explicitRoom.kind, "chat");
+  if (explicitRoom.kind === "chat") {
+    assert.equal(explicitRoom.options.room, "explicit-room");
+    assert.equal(explicitRoom.options.stateDir, null);
+  }
+
+  // NINJA_ROOM alone (without --id, NINJA_ID, or --state-dir) stays in one-shot mode.
+  const roomOnlyEnv = parseCliArgs(["chat", "hello"], env);
+  assert.equal(roomOnlyEnv.kind, "chat");
+  if (roomOnlyEnv.kind === "chat") {
+    assert.equal(roomOnlyEnv.options.room, "ambient-room");
+    assert.equal(roomOnlyEnv.options.stateDir, null);
+  }
+});
+
+test("read supports standalone --peek alongside --peek true and --peek false", () => {
+  const env = { HOME: "/home/steve" } as NodeJS.ProcessEnv;
+
+  const bareAtEnd = parseCliArgs(["read", "--id", "codex", "--peek"], env);
+  assert.equal(bareAtEnd.kind, "read");
+  if (bareAtEnd.kind === "read") {
+    assert.equal(bareAtEnd.peek, true);
+    assert.equal(bareAtEnd.take, 20);
+  }
+
+  const bareBeforeFlag = parseCliArgs(["read", "--id", "codex", "--peek", "--take", "5"], env);
+  assert.equal(bareBeforeFlag.kind, "read");
+  if (bareBeforeFlag.kind === "read") {
+    assert.equal(bareBeforeFlag.peek, true);
+    assert.equal(bareBeforeFlag.take, 5);
+  }
+
+  const explicitTrue = parseCliArgs(["read", "--id", "codex", "--peek", "true", "--take", "3"], env);
+  assert.equal(explicitTrue.kind, "read");
+  if (explicitTrue.kind === "read") {
+    assert.equal(explicitTrue.peek, true);
+    assert.equal(explicitTrue.take, 3);
+  }
+
+  const explicitFalse = parseCliArgs(["read", "--id", "codex", "--peek", "false"], env);
+  assert.equal(explicitFalse.kind, "read");
+  if (explicitFalse.kind === "read") {
+    assert.equal(explicitFalse.peek, false);
+  }
+
+  const overrideFalse = parseCliArgs(["read", "--id", "codex", "--peek", "--peek", "false"], env);
+  assert.equal(overrideFalse.kind, "read");
+  if (overrideFalse.kind === "read") {
+    assert.equal(overrideFalse.peek, false);
+  }
+});
+
+test("parseCliArgs supports -- end-of-options separator verbatim", () => {
+  const env = { HOME: "/home/steve" } as NodeJS.ProcessEnv;
+
+  const chat = parseCliArgs(["chat", "--id", "codex", "--", "--room", "not-a-flag", "--peek"], env);
+  assert.equal(chat.kind, "chat");
+  if (chat.kind === "chat") {
+    assert.equal(chat.text, "--room not-a-flag --peek");
+    assert.equal(chat.options.stateDir, path.join("/home/steve", ".ninja-p2p", "codex"));
+  }
+
+  const dm = parseCliArgs(["dm", "--id", "codex", "worker", "--", "--help", "-v"], env);
+  assert.equal(dm.kind, "dm");
+  if (dm.kind === "dm") {
+    assert.equal(dm.target, "worker");
+    assert.equal(dm.text, "--help -v");
+  }
+
+  const handoff = parseCliArgs(["handoff", "--id", "planner", "worker", "--", "Inspect", "--all", "flags"], env);
+  assert.equal(handoff.kind, "handoff");
+  if (handoff.kind === "handoff") {
+    assert.equal(handoff.target, "worker");
+    assert.equal(handoff.request, "Inspect --all flags");
+  }
+});
+
+test("parseCliArgs parses wait --include-notices flag", () => {
+  const env = { HOME: "/home/steve" } as NodeJS.ProcessEnv;
+  const defaults = parseCliArgs(["wait", "--id", "codex"], env);
+  assert.equal(defaults.kind, "wait");
+  if (defaults.kind === "wait") {
+    assert.equal(defaults.includeNotices, false);
+  }
+
+  const withNotices = parseCliArgs(["wait", "--id", "codex", "--include-notices", "--timeout", "100"], env);
+  assert.equal(withNotices.kind, "wait");
+  if (withNotices.kind === "wait") {
+    assert.equal(withNotices.includeNotices, true);
+    assert.equal(withNotices.timeoutMs, 100);
+  }
+});
+
+test("parseCliArgs parses start --foreground flag", () => {
+  const env = { HOME: "/home/steve" } as NodeJS.ProcessEnv;
+  const detached = parseCliArgs(["start", "--room", "demo", "--id", "codex"], env);
+  assert.equal(detached.kind, "start");
+  if (detached.kind === "start") {
+    assert.equal(detached.foreground, false);
+  }
+
+  const fg = parseCliArgs(["start", "--room", "demo", "--id", "codex", "--foreground"], env);
+  assert.equal(fg.kind, "start");
+  if (fg.kind === "start") {
+    assert.equal(fg.foreground, true);
+  }
+});
+
+test("loadEnvFile parses KEY=VALUE lines with comments, export, quotes, and CRLF/LF", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-env-file-"));
+  try {
+    const filePath = path.join(dir, "fleet.env");
+    writeFileSync(
+      filePath,
+      "\uFEFF# comment line\r\n" +
+        "\r\n" +
+        "NINJA_ROOM=fleet-room\r\n" +
+        "export NINJA_ID=ag_cloud\n" +
+        "  export   NINJA_NAME=\"AG Cloud\"\r\n" +
+        "NINJA_PASSWORD='top=secret#1'\n" +
+        "NINJA_MODEL=gpt-5\n" +
+        "EMPTY_VAL=\r\n",
+      "utf8",
+    );
+    const parsed = loadEnvFile(filePath);
+    assert.deepEqual(parsed, {
+      NINJA_ROOM: "fleet-room",
+      NINJA_ID: "ag_cloud",
+      NINJA_NAME: "AG Cloud",
+      NINJA_PASSWORD: "top=secret#1",
+      NINJA_MODEL: "gpt-5",
+      EMPTY_VAL: "",
+    });
+
+    assert.throws(() => loadEnvFile(path.join(dir, "does-not-exist.env")), /Cannot read env file/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--env-file enforces precedence: CLI args > env-file > ambient process.env", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-env-prec-"));
+  try {
+    const filePath = path.join(dir, "agent.env");
+    writeFileSync(
+      filePath,
+      [
+        "NINJA_ROOM=file-room",
+        "NINJA_ID=file-id",
+        "NINJA_NAME=FileName",
+        "NINJA_PASSWORD=file-secret",
+        "NINJA_MODEL=file-model",
+        "NINJA_TRANSPORT=http",
+        "NINJA_RELAY_URL=https://relay.example.com",
+        "NINJA_RELAY_TOKEN=tok_file",
+        `NINJA_RELAY_KEY=${"a".repeat(64)}`,
+      ].join("\n"),
+      "utf8",
+    );
+    const ambient: NodeJS.ProcessEnv = {
+      HOME: "/home/steve",
+      NINJA_ROOM: "env-room",
+      NINJA_ID: "env-id",
+      NINJA_NAME: "EnvName",
+      NINJA_PASSWORD: "env-secret",
+      NINJA_PROVIDER: "ambient-provider",
+    };
+
+    const parsed = parseCliArgs(
+      ["start", "--env-file", filePath, "--room", "cli-room", "--name", "CliName"],
+      ambient,
+    );
+    assert.equal(parsed.kind, "start");
+    if (parsed.kind !== "start") return;
+    assert.equal(parsed.options.room, "cli-room", "CLI overrides env-file and ambient env");
+    assert.equal(parsed.options.name, "CliName", "CLI overrides env-file and ambient env");
+    assert.equal(parsed.options.streamId, "file-id", "env-file overrides ambient env");
+    assert.equal(parsed.options.password, "file-secret", "env-file overrides ambient env");
+    assert.equal(parsed.options.transport, "http");
+    assert.equal(parsed.options.agentProfile?.model, "file-model");
+    assert.equal(parsed.options.agentProfile?.provider, "ambient-provider", "ambient env still provides unset keys");
+    assert.equal(parsed.options.envFromFile?.NINJA_RELAY_TOKEN, "tok_file");
+
+    // Also works on connect / demo / ssn.
+    const connect = parseCliArgs(["connect", "--env-file", filePath], ambient);
+    assert.equal(connect.kind, "connect");
+    if (connect.kind === "connect") {
+      assert.equal(connect.options.room, "file-room");
+      assert.equal(connect.options.password, "file-secret");
+    }
+
+    const demo = parseCliArgs(["demo", "--env-file", filePath, "--transport", "webrtc"], ambient);
+    assert.equal(demo.kind, "demo");
+    if (demo.kind === "demo") {
+      assert.equal(demo.room, "file-room");
+      assert.equal(demo.password, "file-secret");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

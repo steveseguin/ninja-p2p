@@ -156,7 +156,11 @@ async function main(argv: string[]): Promise<void> {
       installSkill(parsed.runtime);
       return;
     case "start":
-      startAgent(parsed.options);
+      if (parsed.foreground) {
+        await runAgentForeground(parsed.options);
+      } else {
+        startAgent(parsed.options);
+      }
       return;
     case "stop":
       stopAgent(parsed.stateDir);
@@ -197,7 +201,7 @@ async function main(argv: string[]): Promise<void> {
       }, null, 2));
       return;
     case "wait":
-      await waitForInbox(parsed.stateDir, parsed.timeoutMs, parsed.intervalMs);
+      await waitForInbox(parsed.stateDir, parsed.timeoutMs, parsed.intervalMs, parsed.includeNotices);
       return;
     case "doctor":
       await runDoctor(parsed.stateRoot);
@@ -567,7 +571,11 @@ function bridgeTransportOptions(options: CliCommonOptions): Pick<VDOBridgeOption
     try { relay = JSON.parse(readFileSync(options.relayConfig, "utf8")); }
     catch { throw new Error("Cannot read relay config; provide a private JSON file with url, token, and key"); }
   } else {
-    relay = { url: process.env.NINJA_RELAY_URL, token: process.env.NINJA_RELAY_TOKEN, key: process.env.NINJA_RELAY_KEY };
+    relay = {
+      url: options.envFromFile?.NINJA_RELAY_URL ?? process.env.NINJA_RELAY_URL,
+      token: options.envFromFile?.NINJA_RELAY_TOKEN ?? process.env.NINJA_RELAY_TOKEN,
+      key: options.envFromFile?.NINJA_RELAY_KEY ?? process.env.NINJA_RELAY_KEY,
+    };
   }
   if (!relay || typeof relay.url !== "string" || typeof relay.token !== "string" || typeof relay.key !== "string") {
     throw new Error("HTTP requires --relay-config FILE or NINJA_RELAY_URL, NINJA_RELAY_TOKEN, and NINJA_RELAY_KEY");
@@ -576,6 +584,25 @@ function bridgeTransportOptions(options: CliCommonOptions): Pick<VDOBridgeOption
     throw new Error("relay key must be 32 random bytes encoded as 64 hexadecimal characters");
   }
   return { transport: "http", relay: { url: relay.url, token: relay.token, key: relay.key } };
+}
+
+async function runAgentForeground(options: CliCommonOptions): Promise<void> {
+  if (!options.stateDir) {
+    throw new Error("missing state dir; use --state-dir or --id");
+  }
+
+  const current = getAgentStatus(options.stateDir);
+  if (current.running) {
+    console.log(`agent already running: pid=${current.pid} state=${options.stateDir}`);
+    return;
+  }
+
+  if (options.relayConfig && !options.transport) {
+    throw new Error("--relay-config needs --transport http (or --transport webrtc to ignore it)");
+  }
+  bridgeTransportOptions(options);
+
+  await runAgent(options);
 }
 
 function startAgent(options: CliCommonOptions): void {
@@ -947,7 +974,12 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
       syncSession(true);
       return;
     }
-    const transferHandled = maybeHandleSidecarFileTransfer(bridge, options.stateDir!, envelope);
+    const transferHandled = maybeHandleSidecarFileTransfer(
+      bridge,
+      options.stateDir!,
+      envelope,
+      (event) => wake?.notify(event),
+    );
     const autoHandled = transferHandled || maybeHandleSidecarCommand(bridge, options.stateDir!, envelope);
     if (!autoHandled && isInboxWorthy(envelope.type)) {
       storeInboxMessage(options.stateDir!, envelope);
@@ -1246,7 +1278,14 @@ export function flushAgentOutbox(bridge: VDOBridge, stateDir: string): void {
           bridge.chat(item.action.text);
           break;
         case "send_file":
-          sendFileFromPath(bridge, item.action.target, item.action.filePath, item.action.transferKind);
+          sendFileFromPath(
+            bridge,
+            item.action.target,
+            item.action.filePath,
+            item.action.transferKind,
+            undefined,
+            item.action.id,
+          );
           break;
         case "event":
           bridge.publishEvent(item.action.topic, item.action.eventKind, item.action.data);
@@ -1265,6 +1304,7 @@ export function flushAgentOutbox(bridge: VDOBridge, stateDir: string): void {
         continue;
       }
       storeInboxMessage(stateDir, createFileTransferEventEnvelope(bridge.identity, "file_send_failed", {
+        transferId: item.action.id,
         target: "target" in item.action ? item.action.target : null,
         filePath: "filePath" in item.action ? item.action.filePath : null,
         error: error instanceof Error ? error.message : String(error),
@@ -1358,14 +1398,19 @@ function sendCommandResponse(
   });
 }
 
-function maybeHandleSidecarFileTransfer(bridge: VDOBridge, stateDir: string, envelope: MessageEnvelope): boolean {
+export function maybeHandleSidecarFileTransfer(
+  bridge: VDOBridge,
+  stateDir: string,
+  envelope: MessageEnvelope,
+  onWake?: (envelope: MessageEnvelope) => void,
+): boolean {
   switch (envelope.type) {
     case "file_offer":
       return handleIncomingFileOffer(bridge, stateDir, envelope);
     case "file_chunk":
       return handleIncomingFileChunk(bridge, stateDir, envelope);
     case "file_complete":
-      return handleIncomingFileComplete(bridge, stateDir, envelope);
+      return handleIncomingFileComplete(bridge, stateDir, envelope, onWake);
     case "file_ack":
       return handleIncomingFileAck(stateDir, envelope);
     default:
@@ -1412,13 +1457,20 @@ function handleIncomingFileChunk(bridge: VDOBridge, stateDir: string, envelope: 
   return true;
 }
 
-function handleIncomingFileComplete(bridge: VDOBridge, stateDir: string, envelope: MessageEnvelope): boolean {
+function handleIncomingFileComplete(
+  bridge: VDOBridge,
+  stateDir: string,
+  envelope: MessageEnvelope,
+  onWake?: (envelope: MessageEnvelope) => void,
+): boolean {
   const payload = envelope.payload as FileCompletePayload;
   const transferId = transferIdForError(envelope.payload);
   try {
     const completed = completeIncomingTransfer(stateDir, payload, envelope.from.streamId);
     bridge.bus.send(envelope.from.streamId, "file_ack", createFileAckPayload(completed));
-    storeInboxMessage(stateDir, createReceivedFileEventEnvelope(envelope.from, completed));
+    const receivedEvent = createReceivedFileEventEnvelope(envelope.from, completed);
+    storeInboxMessage(stateDir, receivedEvent);
+    onWake?.(receivedEvent);
   } catch (error) {
     discardIncomingTransfer(stateDir, transferId, envelope.from.streamId);
     bridge.bus.send(envelope.from.streamId, "file_ack", createFailedFileAckPayload(transferId, error));
@@ -1805,6 +1857,13 @@ function getCommandPrefix(options: CliCommonOptions): string {
 
 export function buildAgentEnv(options: CliCommonOptions, baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...baseEnv };
+  if (options.envFromFile && options.transport === "http" && !options.relayConfig) {
+    for (const key of ["NINJA_RELAY_URL", "NINJA_RELAY_TOKEN", "NINJA_RELAY_KEY"]) {
+      if (options.envFromFile[key] !== undefined) {
+        env[key] = options.envFromFile[key];
+      }
+    }
+  }
   if (options.password === false) {
     delete env.NINJA_PASSWORD;
   } else {
@@ -2330,37 +2389,110 @@ async function waitForReceipt(stateDir: string, requestId: string, peer: string,
 }
 
 /** Wait for pending mail without consuming it; exit 1 when the deadline passes. */
-async function waitForInbox(stateDir: string, timeoutMs: number, intervalMs: number): Promise<void> {
+export async function waitForInbox(
+  stateDir: string,
+  timeoutMs: number,
+  intervalMs: number,
+  includeNotices = false,
+): Promise<void> {
   const startedAt = Date.now();
+  const paths = ensureAgentState(stateDir);
+  const handoffsDir = path.join(paths.stateDir, "handoffs");
+  const watchers: Array<ReturnType<typeof watch>> = [];
+  let watchingHandoffs = false;
+  let changed = false;
+  let wakeWaiter: (() => void) | null = null;
 
-  for (;;) {
-    const summary = getInboxSummary(stateDir);
-    if (summary.pending > 0) {
-      console.log(JSON.stringify({
-        stateDir,
-        pending: summary.pending,
-        senders: summary.senders,
-        types: summary.types,
-        waitedMs: Date.now() - startedAt,
-      }, null, 2));
-      return;
+  const notifyChange = (): void => {
+    changed = true;
+    if (wakeWaiter) {
+      const resolve = wakeWaiter;
+      wakeWaiter = null;
+      resolve();
     }
+  };
 
-    if (timeoutMs > 0 && Date.now() - startedAt >= timeoutMs) {
-      console.log(JSON.stringify({
-        stateDir,
-        pending: 0,
-        timedOut: true,
-        waitedMs: Date.now() - startedAt,
-      }, null, 2));
-      process.exitCode = 1;
-      return;
+  const attachWatcher = (dir: string, onEvent: (filename: string | null) => void): boolean => {
+    try {
+      const watcher = watch(dir, { persistent: false }, (_event, filename) => {
+        onEvent(typeof filename === "string" ? filename : null);
+      });
+      watcher.on("error", () => {
+        try { watcher.close(); } catch { /* ignore */ }
+      });
+      watchers.push(watcher);
+      return true;
+    } catch {
+      return false;
     }
+  };
 
-    const remainingMs = timeoutMs > 0
-      ? Math.max(0, timeoutMs - (Date.now() - startedAt))
-      : intervalMs;
-    await delay(Math.min(intervalMs, remainingMs));
+  const ensureHandoffsWatch = (): void => {
+    if (watchingHandoffs || !existsSync(handoffsDir)) return;
+    watchingHandoffs = attachWatcher(handoffsDir, () => notifyChange());
+  };
+
+  attachWatcher(paths.inboxDir, () => notifyChange());
+  ensureHandoffsWatch();
+  attachWatcher(paths.stateDir, (filename) => {
+    if (!filename || filename === "handoffs") {
+      ensureHandoffsWatch();
+      notifyChange();
+    }
+  });
+
+  try {
+    for (;;) {
+      changed = false;
+      const summary = getInboxSummary(stateDir, { excludeNotices: !includeNotices });
+      if (summary.pending > 0) {
+        console.log(JSON.stringify({
+          stateDir,
+          pending: summary.pending,
+          senders: summary.senders,
+          types: summary.types,
+          waitedMs: Date.now() - startedAt,
+        }, null, 2));
+        return;
+      }
+
+      if (timeoutMs > 0 && Date.now() - startedAt >= timeoutMs) {
+        console.log(JSON.stringify({
+          stateDir,
+          pending: 0,
+          timedOut: true,
+          waitedMs: Date.now() - startedAt,
+        }, null, 2));
+        process.exitCode = 1;
+        return;
+      }
+
+      if (changed) continue;
+
+      const remainingMs = timeoutMs > 0
+        ? Math.max(0, timeoutMs - (Date.now() - startedAt))
+        : intervalMs;
+      const sleepMs = Math.min(intervalMs, remainingMs);
+      if (sleepMs <= 0) continue;
+
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = (): void => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (wakeWaiter === done) wakeWaiter = null;
+          resolve();
+        };
+        const timer = setTimeout(done, sleepMs);
+        wakeWaiter = done;
+      });
+    }
+  } finally {
+    wakeWaiter = null;
+    for (const watcher of watchers) {
+      try { watcher.close(); } catch { /* ignore */ }
+    }
   }
 }
 

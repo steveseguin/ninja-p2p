@@ -23,12 +23,18 @@ import {
   watchOutbox,
   handleSidecarHandoff,
   maybeHandleSidecarCommand,
+  maybeHandleSidecarFileTransfer,
   recordPeerNotice,
   SIDECAR_TOPICS,
 } from "../src/cli.js";
-import { getAgentReceipt, getInboxSummary, listQueuedAgentActions, pruneAgentArchive, queueAgentAction, storeInboxMessage, takeInboxMessages, writeAgentSession, writePeersSnapshot } from "../src/agent-state.js";
+import { getAgentReceipt, getInboxSummary, isPeerLifecycleNotice, listQueuedAgentActions, pruneAgentArchive, queueAgentAction, storeInboxMessage, takeInboxMessages, writeAgentSession, writePeersSnapshot } from "../src/agent-state.js";
 import { createEnvelope, type MessageEnvelope, type PeerIdentity } from "../src/protocol.js";
-import { HANDOFF_SKILL, HANDOFF_TTL_MS, readHandoffStatus, writeHandoffStatus } from "../src/handoff.js";
+import { HANDOFF_SKILL, HANDOFF_TTL_MS, readHandoffStatus, storeHandoff, writeHandoffStatus } from "../src/handoff.js";
+import { bytesToBase64, prepareFileTransferFromPath } from "../src/file-transfer.js";
+import { WakeRunner, type WakeChild } from "../src/wake.js";
+import { parseCliArgs } from "../src/cli-lib.js";
+import { EventEmitter } from "node:events";
+import { spawn } from "node:child_process";
 import { VDOBridge } from "../src/vdo-bridge.js";
 import { MessageBus } from "../src/message-bus.js";
 import { PeerRegistry } from "../src/peer-registry.js";
@@ -1151,6 +1157,283 @@ test("getPeersReport reports live, stopped, and stale sidecar states accurately 
     const stopped = getPeersReport(dir);
     assert.equal(stopped.self.state, "stopped");
     assert.equal(stopped.onlineCount, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("wait ignores peer lifecycle notices by default and wakes on --include-notices or real mail", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-wait-notices-"));
+  const cliPath = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  try {
+    const discovered = createPeerNoticeEnvelope(other, "peer_discovered", { streamId: other.streamId });
+    const updated = createPeerNoticeEnvelope(other, "peer_updated", { streamId: other.streamId });
+    const left = createPeerNoticeEnvelope(other, "peer_left", { streamId: other.streamId });
+    const leaving = createEnvelope(other, "event", { kind: "leaving" });
+    const realEvent = createEnvelope(other, "event", { kind: "build_failed" });
+
+    assert.equal(isPeerLifecycleNotice(discovered), true);
+    assert.equal(isPeerLifecycleNotice(updated), true);
+    assert.equal(isPeerLifecycleNotice(left), true);
+    assert.equal(isPeerLifecycleNotice(leaving), true);
+    assert.equal(isPeerLifecycleNotice(realEvent), false);
+
+    storeInboxMessage(dir, discovered);
+    storeInboxMessage(dir, updated);
+    storeInboxMessage(dir, left);
+    storeInboxMessage(dir, leaving);
+
+    assert.equal(getInboxSummary(dir).pending, 4);
+    assert.equal(getInboxSummary(dir, { excludeNotices: true }).pending, 0);
+
+    // Default wait ignores all four peer lifecycle notices and times out.
+    const ignored = spawnSync(process.execPath, [
+      "--import", "tsx", cliPath,
+      "wait", "--state-dir", dir, "--timeout", "60", "--interval", "20",
+    ], { encoding: "utf8", timeout: 5000, windowsHide: true });
+    assert.equal(ignored.status, 1, ignored.stderr);
+    const ignoredJson = JSON.parse(ignored.stdout);
+    assert.equal(ignoredJson.timedOut, true);
+    assert.equal(ignoredJson.pending, 0);
+
+    // --include-notices wakes immediately on peer lifecycle notices.
+    const included = spawnSync(process.execPath, [
+      "--import", "tsx", cliPath,
+      "wait", "--state-dir", dir, "--include-notices", "--timeout", "1000",
+    ], { encoding: "utf8", timeout: 5000, windowsHide: true });
+    assert.equal(included.status, 0, included.stderr);
+    const includedJson = JSON.parse(included.stdout);
+    assert.equal(includedJson.pending, 4);
+
+    // fs.watch wakes immediately when a chat message arrives even with a 60s poll interval.
+    const child = spawn(process.execPath, [
+      "--import", "tsx", cliPath,
+      "wait", "--state-dir", dir, "--timeout", "5000", "--interval", "60000",
+    ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += String(chunk); });
+    child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const wroteAt = Date.now();
+    storeInboxMessage(dir, createEnvelope(other, "chat", { text: "wake up!" }));
+
+    const exitCode = await new Promise<number | null>((resolve) => {
+      child.once("exit", (code) => resolve(code));
+    });
+    const wakeLatencyMs = Date.now() - wroteAt;
+    assert.equal(exitCode, 0, stderr);
+    const wokeJson = JSON.parse(stdout);
+    assert.equal(wokeJson.pending, 1);
+    assert.deepEqual(wokeJson.types, [{ type: "chat", count: 1 }]);
+    assert.ok(wakeLatencyMs < 3000, `fs.watch wait took ${wakeLatencyMs}ms with 60s poll interval`);
+
+    // Handoff also wakes default wait even when only peer notices existed before.
+    takeInboxMessages(dir, 10);
+    storeInboxMessage(dir, discovered);
+    storeHandoff(dir, createEnvelope(other, "handoff", { request: "Review PR", expiresAt: Date.now() + 60_000 }, { to: me.streamId }));
+    const handoffWake = spawnSync(process.execPath, [
+      "--import", "tsx", cliPath,
+      "wait", "--state-dir", dir, "--timeout", "1000",
+    ], { encoding: "utf8", timeout: 5000, windowsHide: true });
+    assert.equal(handoffWake.status, 0, handoffWake.stderr);
+    const handoffJson = JSON.parse(handoffWake.stdout);
+    assert.equal(handoffJson.pending, 1);
+    assert.deepEqual(handoffJson.types, [{ type: "handoff", count: 1 }]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("maybeHandleSidecarFileTransfer wakes WakeRunner on file_received and ignores non-completion transfer events", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-file-wake-"));
+  try {
+    const sourcePath = path.join(dir, "report.txt");
+    writeFileSync(sourcePath, "verified file body", "utf8");
+    const prepared = prepareFileTransferFromPath(sourcePath, "file");
+    const bridge = makeBridge();
+    bridge.peers.addPeer(other.streamId, "uuid_other");
+    bridge.bus.setSendDataFn(() => true);
+
+    const woken: Array<{ command: string; env: NodeJS.ProcessEnv }> = [];
+    const wake = new WakeRunner({
+      config: { command: "echo file-woke", debounceMs: 5, limitPerMinute: 0 },
+      context: { streamId: me.streamId, room: "ai-room", stateDir: dir },
+      spawnFn: (command, env) => {
+        woken.push({ command, env });
+        const child = new EventEmitter();
+        queueMicrotask(() => child.emit("exit"));
+        return child as unknown as WakeChild;
+      },
+    });
+
+    const transferId = "transfer_wake_1234";
+    const offer = {
+      transferId,
+      name: prepared.name,
+      mimeType: prepared.mimeType,
+      kind: prepared.kind,
+      size: prepared.size,
+      sha256: prepared.sha256,
+      chunkSize: 1024,
+      totalChunks: 1,
+    };
+
+    // file_offer and file_chunk must NOT wake.
+    maybeHandleSidecarFileTransfer(bridge, dir, createEnvelope(other, "file_offer", offer, { to: me.streamId }), (e) => wake.notify(e));
+    maybeHandleSidecarFileTransfer(bridge, dir, createEnvelope(other, "file_chunk", {
+      transferId,
+      index: 0,
+      totalChunks: 1,
+      data: bytesToBase64(prepared.bytes),
+    }, { to: me.streamId }), (e) => wake.notify(e));
+    // file_ack (delivered and failed) must NOT wake.
+    maybeHandleSidecarFileTransfer(bridge, dir, createEnvelope(other, "file_ack", {
+      transferId: "outbound_transfer_1",
+      ok: true,
+      name: "sent.txt",
+    }, { to: me.streamId }), (e) => wake.notify(e));
+    maybeHandleSidecarFileTransfer(bridge, dir, createEnvelope(other, "file_ack", {
+      transferId: "outbound_transfer_2",
+      ok: false,
+      error: "disk full",
+    }, { to: me.streamId }), (e) => wake.notify(e));
+    // Corrupt file_complete (sha mismatch) must NOT wake.
+    maybeHandleSidecarFileTransfer(bridge, dir, createEnvelope(other, "file_complete", {
+      transferId: "missing_transfer_99",
+      totalChunks: 1,
+      size: prepared.size,
+      sha256: prepared.sha256,
+    }, { to: me.streamId }), (e) => wake.notify(e));
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(woken.length, 0, "only file_received should trigger a wake");
+
+    // Valid file_complete stores file_received and triggers wake.
+    maybeHandleSidecarFileTransfer(bridge, dir, createEnvelope(other, "file_complete", {
+      transferId,
+      totalChunks: 1,
+      size: prepared.size,
+      sha256: prepared.sha256,
+    }, { to: me.streamId }), (e) => wake.notify(e));
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(woken.length, 1);
+    assert.equal(woken[0].env.NINJA_WAKE_FROM, other.streamId);
+    assert.equal(woken[0].env.NINJA_WAKE_TYPES, "event");
+    assert.equal(woken[0].env.NINJA_WAKE_COUNT, "1");
+    wake.dispose();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("start --env-file keeps password and relay secrets off child argv and validates --foreground", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-env-start-"));
+  try {
+    const envFile = path.join(dir, "fleet.env");
+    const relayKey = "b".repeat(64);
+    writeFileSync(
+      envFile,
+      [
+        "NINJA_ROOM=secret-room",
+        "NINJA_ID=ag_env",
+        "NINJA_PASSWORD=super-env-password",
+        "NINJA_TRANSPORT=http",
+        "NINJA_RELAY_URL=https://relay.example.com",
+        "NINJA_RELAY_TOKEN=relay-bearer-secret",
+        `NINJA_RELAY_KEY=${relayKey}`,
+      ].join("\n"),
+      "utf8",
+    );
+
+    const parsed = parseCliArgs(["start", "--env-file", envFile, "--state-dir", dir], {});
+    assert.equal(parsed.kind, "start");
+    if (parsed.kind !== "start") return;
+
+    const childArgs = buildAgentArgs(parsed.options);
+    assert.ok(!childArgs.includes("super-env-password"));
+    assert.ok(!childArgs.includes("relay-bearer-secret"));
+    assert.ok(!childArgs.includes(relayKey));
+    assert.ok(!childArgs.includes("--env-file"));
+
+    const childEnv = buildAgentEnv(parsed.options, {});
+    assert.equal(childEnv.NINJA_PASSWORD, "super-env-password");
+    assert.equal(childEnv.NINJA_RELAY_URL, "https://relay.example.com");
+    assert.equal(childEnv.NINJA_RELAY_TOKEN, "relay-bearer-secret");
+    assert.equal(childEnv.NINJA_RELAY_KEY, relayKey);
+
+    // --foreground also runs preflight relay validation before starting.
+    const badEnvFile = path.join(dir, "bad.env");
+    writeFileSync(
+      badEnvFile,
+      [
+        "NINJA_ROOM=bad-room",
+        "NINJA_TRANSPORT=http",
+        "NINJA_RELAY_URL=https://relay.example.com",
+        "NINJA_RELAY_TOKEN=tok",
+        "NINJA_RELAY_KEY=not-hex",
+      ].join("\n"),
+      "utf8",
+    );
+    const fgCheck = spawnSync(process.execPath, [
+      "--import", "tsx", fileURLToPath(new URL("../src/cli.ts", import.meta.url)),
+      "start", "--foreground", "--state-dir", dir, "--env-file", badEnvFile,
+    ], { encoding: "utf8", timeout: 5000, windowsHide: true });
+    assert.equal(fgCheck.status, 1, fgCheck.stdout);
+    assert.match(fgCheck.stderr, /64 hexadecimal characters/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("flushAgentOutbox preserves queued send_file action.id as transferId for delivery correlation", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-sendfile-corr-"));
+  try {
+    const filePath = path.join(dir, "artifact.txt");
+    writeFileSync(filePath, "correlate me", "utf8");
+
+    const bridge = makeBridge();
+    bridge.peers.addPeer(other.streamId, "uuid_other");
+    const sent: MessageEnvelope[] = [];
+    bridge.bus.setSendDataFn((data) => {
+      sent.push(data as MessageEnvelope);
+      return true;
+    });
+
+    const queued = queueAgentAction(dir, {
+      kind: "send_file",
+      target: other.streamId,
+      filePath,
+      transferKind: "file",
+    });
+
+    flushAgentOutbox(bridge, dir);
+
+    assert.equal(listQueuedAgentActions(dir).length, 0);
+    assert.deepEqual(sent.map((m) => m.type), ["file_offer", "file_chunk", "file_complete"]);
+    for (const msg of sent) {
+      assert.equal((msg.payload as Record<string, unknown>).transferId, queued.id);
+    }
+
+    // Matching file_ack produces a file_delivered inbox event with the exact same transferId.
+    maybeHandleSidecarFileTransfer(bridge, dir, createEnvelope(other, "file_ack", {
+      transferId: queued.id,
+      ok: true,
+      name: "artifact.txt",
+      mimeType: "text/plain",
+      kind: "file",
+      size: 12,
+      sha256: "0".repeat(64),
+      savedPath: "/downloads/artifact.txt",
+    }, { to: me.streamId }));
+
+    const inbox = takeInboxMessages(dir, 10);
+    assert.equal(inbox.length, 1);
+    assert.equal((inbox[0].envelope.payload as Record<string, unknown>).kind, "file_delivered");
+    assert.equal((inbox[0].envelope.payload as Record<string, unknown>).transferId, queued.id);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

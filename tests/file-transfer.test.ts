@@ -17,6 +17,8 @@ import {
   MAX_INCOMPLETE_TRANSFERS,
   MAX_BASIC_TRANSFER_SIZE,
   prepareFileTransferFromPath,
+  sendFileFromPath,
+  sendPreparedFileTransfer,
 } from "../src/file-transfer.js";
 import { createMessageId, type FileOfferPayload, type PeerIdentity } from "../src/protocol.js";
 import { VDOBridge } from "../src/vdo-bridge.js";
@@ -159,6 +161,44 @@ test("sendFile sends offer, chunk, and complete envelopes to a connected peer", 
     assert.deepEqual(sent[0].target, { uuid: "uuid_receiver" });
     assert.deepEqual(sent[1].target, { uuid: "uuid_receiver" });
     assert.deepEqual(sent[2].target, { uuid: "uuid_receiver" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sendFileFromPath and sendPreparedFileTransfer preserve an explicit transferId across all frames", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-p2p-transfer-id-"));
+  try {
+    const filePath = path.join(dir, "notes.txt");
+    writeFileSync(filePath, "hello transfer id", "utf8");
+
+    const bridge = makeBridge();
+    (bridge as unknown as { connected: boolean }).connected = true;
+    bridge.peers.addPeer(other.streamId, "uuid_receiver");
+
+    const sent: Array<Record<string, unknown>> = [];
+    bridge.bus.setSendDataFn((data) => {
+      sent.push(data as Record<string, unknown>);
+      return true;
+    });
+
+    const explicitId = "queued_action_012345";
+    const offer = sendFileFromPath(bridge, other.streamId, filePath, "file", undefined, explicitId);
+    assert.equal(offer.transferId, explicitId);
+    assert.equal(sent.length, 3);
+    for (const frame of sent) {
+      assert.equal((frame.payload as Record<string, unknown>).transferId, explicitId);
+    }
+
+    const prepared = prepareFileTransferFromPath(filePath, "file");
+    const generatedOffer = sendPreparedFileTransfer(bridge, other.streamId, prepared);
+    assert.notEqual(generatedOffer.transferId, explicitId);
+    assert.match(generatedOffer.transferId, /^[A-Za-z0-9_-]{8,128}$/);
+
+    assert.throws(
+      () => sendPreparedFileTransfer(bridge, other.streamId, prepared, undefined, "../bad"),
+      /invalid transfer id/,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

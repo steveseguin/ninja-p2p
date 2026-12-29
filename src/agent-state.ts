@@ -380,10 +380,29 @@ export function getAgentReceipt(stateDir: string, requestId: string, peer: strin
   return { requestId, peer, status, queued, receipts };
 }
 
-export function getInboxSummary(stateDir: string): InboxSummary {
+export const PEER_LIFECYCLE_NOTICE_KINDS: ReadonlySet<string> = new Set([
+  "peer_discovered",
+  "peer_updated",
+  "peer_left",
+  "leaving",
+]);
+
+export function isPeerLifecycleNotice(envelope: MessageEnvelope): boolean {
+  if (envelope.type !== "event") return false;
+  const kind = getStringField(envelope.payload, "kind");
+  return kind !== null && PEER_LIFECYCLE_NOTICE_KINDS.has(kind);
+}
+
+export function getInboxSummary(
+  stateDir: string,
+  options?: { excludeNotices?: boolean },
+): InboxSummary {
   const paths = ensureAgentState(stateDir);
   const session = readJsonFile<AgentSessionState>(paths.sessionFile);
-  const messages = listInboxMessages(stateDir);
+  const allMessages = listInboxMessages(stateDir);
+  const messages = options?.excludeNotices
+    ? allMessages.filter((item) => !isPeerLifecycleNotice(item.envelope))
+    : allMessages;
   const queued = listQueuedAgentActions(stateDir).length;
   const peers = normalizePeers(readJsonFile<unknown>(paths.peersFile));
   const senders = new Map<string, { streamId: string; name: string; count: number }>();

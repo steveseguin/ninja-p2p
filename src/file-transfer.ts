@@ -117,6 +117,7 @@ export function sendPreparedFileTransfer(
   targetStreamId: string,
   prepared: PreparedFileTransfer,
   chunkSize = DEFAULT_TRANSFER_CHUNK_SIZE,
+  transferId?: string,
 ): FileOfferPayload {
   if (!bridge.isConnected()) {
     throw new Error("bridge is not connected");
@@ -136,10 +137,11 @@ export function sendPreparedFileTransfer(
     throw new Error(`chunk size exceeds ${MAX_BASIC_TRANSFER_CHUNK_SIZE} bytes`);
   }
   const totalChunks = prepared.size === 0 ? 0 : Math.ceil(prepared.size / normalizedChunkSize);
-  const transferId = createMessageId();
+  const resolvedTransferId = transferId ?? createMessageId();
+  validateTransferId(resolvedTransferId);
 
   const offer: FileOfferPayload = {
-    transferId,
+    transferId: resolvedTransferId,
     name: prepared.name,
     mimeType: prepared.mimeType,
     kind: prepared.kind,
@@ -158,7 +160,7 @@ export function sendPreparedFileTransfer(
     const end = Math.min(start + normalizedChunkSize, prepared.size);
     const chunk = prepared.bytes.slice(start, end);
     const payload: FileChunkPayload = {
-      transferId,
+      transferId: resolvedTransferId,
       index,
       totalChunks,
       data: bytesToBase64(chunk),
@@ -169,7 +171,7 @@ export function sendPreparedFileTransfer(
   }
 
   if (!bridge.bus.trySend(targetStreamId, "file_complete", {
-    transferId,
+    transferId: resolvedTransferId,
     totalChunks,
     size: prepared.size,
     sha256: prepared.sha256,
@@ -186,8 +188,15 @@ export function sendFileFromPath(
   filePath: string,
   kind: FileTransferKind = "file",
   chunkSize = DEFAULT_TRANSFER_CHUNK_SIZE,
+  transferId?: string,
 ): FileOfferPayload {
-  return sendPreparedFileTransfer(bridge, targetStreamId, prepareFileTransferFromPath(filePath, kind), chunkSize);
+  return sendPreparedFileTransfer(
+    bridge,
+    targetStreamId,
+    prepareFileTransferFromPath(filePath, kind),
+    chunkSize,
+    transferId,
+  );
 }
 
 export function beginIncomingTransfer(

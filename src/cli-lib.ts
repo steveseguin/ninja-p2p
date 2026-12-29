@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createMessageId, generateRoomName, type AgentAsk, type AgentProfile } from "./protocol.js";
 import { parseSharedFolderSpecs, toSharedFolderSummaries, type SharedFolderConfig } from "./shared-folders.js";
@@ -30,6 +31,7 @@ export type CliCommonOptions = {
   wake: WakeConfig | null;
   transport?: "webrtc" | "http";
   relayConfig?: string;
+  envFromFile?: Record<string, string>;
 };
 
 export type SkillRuntime = "claude" | "codex" | "antigravity";
@@ -69,7 +71,7 @@ export type CliCommand =
   | { kind: "help" }
   | { kind: "menu"; options: CliCommonOptions }
   | { kind: "install-skill"; runtime: SkillRuntime }
-  | { kind: "start"; options: CliCommonOptions }
+  | { kind: "start"; options: CliCommonOptions; foreground: boolean }
   | { kind: "stop"; stateDir: string }
   | { kind: "status"; stateDir: string }
   | { kind: "peers"; stateDir: string; json: boolean }
@@ -80,7 +82,7 @@ export type CliCommand =
   | { kind: "receipt"; stateDir: string; requestId: string; peer: string; timeoutMs?: number; until?: "responded" }
   | { kind: "handoff"; stateDir: string; target: string; request: string }
   | { kind: "read"; stateDir: string; take: number; peek: boolean }
-  | { kind: "wait"; stateDir: string; timeoutMs: number; intervalMs: number }
+  | { kind: "wait"; stateDir: string; timeoutMs: number; intervalMs: number; includeNotices: boolean }
   | { kind: "doctor"; stateRoot: string }
   | { kind: "seed"; options: CliCommonOptions; filePath: string; chunkSize: number }
   | { kind: "fetch"; options: CliCommonOptions; query: string; outDir: string | null; keepSeeding: boolean; timeoutMs: number }
@@ -167,12 +169,12 @@ export function helpText(): string {
     "  ninja-p2p install-skill antigravity",
     "",
     "Agent mode:",
-    "  ninja-p2p start --room ai-room --id codex",
+    "  ninja-p2p start --room ai-room --id codex [--foreground] [--env-file .env]",
     "  ninja-p2p room --id codex",
     "  ninja-p2p peers --id codex [--json]",
     "  ninja-p2p status --id codex",
     "  ninja-p2p notify --id codex",
-    "  ninja-p2p read --id codex --take 10",
+    "  ninja-p2p read --id codex --take 10 [--peek]",
     "  ninja-p2p start --room ai-room --id codex --share docs=./docs",
     "  ninja-p2p shares --id codex worker",
     "  ninja-p2p list-files --id codex worker docs",
@@ -206,6 +208,9 @@ export function helpText(): string {
     "  --wake-debounce <ms>    batch window before firing (default 750)",
     "  --wake-limit <n>        max wakes per minute, 0 = unlimited (default 30)",
     "  --timeout <ms>          wait: give up after this long, 0 = forever",
+    "  --include-notices       wait: also wake on peer join/update/leave notices",
+    "  --foreground            start: run sidecar in foreground instead of detaching",
+    "  --env-file <path>       load KEY=VALUE defaults (CLI flags override file and env)",
     "",
     "  The wake command receives NINJA_ID, NINJA_STATE_DIR, NINJA_WAKE_COUNT,",
     "  NINJA_WAKE_FROM, NINJA_WAKE_TYPES, and NINJA_WAKE_TEXT.",
@@ -254,12 +259,12 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
 
   if (kind === "menu") {
     const parsed = parseOptions(args, env);
-    const options = buildCommonOptions(parsed.values, env, { requireRoom: false, requireStateDir: false, allowGeneratedRoom: false });
+    const options = buildCommonOptions(parsed, { requireRoom: false, requireStateDir: false, allowGeneratedRoom: false });
     return {
       kind,
       options: {
         ...options,
-        stateDir: resolveStateDir(parsed.values, env, options.streamId),
+        stateDir: resolveStateDir(parsed.values, parsed.env, options.streamId),
       },
     };
   }
@@ -267,7 +272,7 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
   if (kind === "demo") {
     const parsedDemo = parseOptions(args, env);
     if (getSingleValue(parsedDemo.values, "transport") === "http") throw new Error("demo checks WebRTC; test HTTP with two sidecars using --transport http");
-    const passwordValue = getSingleValue(parsedDemo.values, "password") ?? env.NINJA_PASSWORD;
+    const passwordValue = getSingleValue(parsedDemo.values, "password") ?? parsedDemo.env.NINJA_PASSWORD;
     return {
       kind,
       room: getSingleValue(parsedDemo.values, "room") || null,
@@ -281,7 +286,7 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     const parsedDoctor = parseOptions(args, env);
     return {
       kind,
-      stateRoot: getSingleValue(parsedDoctor.values, "state-root") || getStateRoot(env),
+      stateRoot: getSingleValue(parsedDoctor.values, "state-root") || getStateRoot(parsedDoctor.env),
     };
   }
 
@@ -303,43 +308,44 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
   switch (kind) {
     case "start":
       {
-        const options = buildCommonOptions(parsed.values, env, { requireRoom: false, requireStateDir: false, allowGeneratedRoom: true });
+        const options = buildCommonOptions(parsed, { requireRoom: false, requireStateDir: false, allowGeneratedRoom: true });
         return {
           kind,
           options: {
             ...options,
-            stateDir: resolveStateDir(parsed.values, env, options.streamId),
+            stateDir: resolveStateDir(parsed.values, parsed.env, options.streamId),
           },
+          foreground: parsed.flags.has("foreground"),
         };
       }
     case "stop":
-      return { kind, stateDir: resolveStateDir(parsed.values, env) };
+      return { kind, stateDir: resolveStateDir(parsed.values, parsed.env) };
     case "status":
-      return { kind, stateDir: resolveStateDir(parsed.values, env) };
+      return { kind, stateDir: resolveStateDir(parsed.values, parsed.env) };
     case "peers":
-      return { kind, stateDir: resolveStateDir(parsed.values, env), json: parsed.flags.has("json") };
+      return { kind, stateDir: resolveStateDir(parsed.values, parsed.env), json: parsed.flags.has("json") };
     case "room":
-      return { kind, stateDir: resolveStateDir(parsed.values, env) };
+      return { kind, stateDir: resolveStateDir(parsed.values, parsed.env) };
     case "agent":
       {
-        const options = buildCommonOptions(parsed.values, env, { requireRoom: false, requireStateDir: false, allowGeneratedRoom: true });
+        const options = buildCommonOptions(parsed, { requireRoom: false, requireStateDir: false, allowGeneratedRoom: true });
         return {
           kind,
           options: {
             ...options,
-            stateDir: resolveStateDir(parsed.values, env, options.streamId),
+            stateDir: resolveStateDir(parsed.values, parsed.env, options.streamId),
           },
         };
       }
     case "notify":
-      return { kind, stateDir: resolveStateDir(parsed.values, env) };
+      return { kind, stateDir: resolveStateDir(parsed.values, parsed.env) };
     case "prune-archive": {
       const age = getSingleValue(parsed.values, "older-than-days");
       const keep = getSingleValue(parsed.values, "keep-newest");
       const apply = getSingleValue(parsed.values, "apply");
       if (age === undefined || keep === undefined) throw new Error("prune-archive requires --older-than-days and --keep-newest");
       if (apply !== undefined && apply !== "true" && apply !== "false") throw new Error("--apply must be true or false");
-      return { kind, stateDir: resolveStateDir(parsed.values, env),
+      return { kind, stateDir: resolveStateDir(parsed.values, parsed.env),
         olderThanDays: parseWholeNumberOption(age, 30, "older-than-days"),
         keep: parseWholeNumberOption(keep, 200, "keep-newest"), apply: apply === "true" };
     }
@@ -351,7 +357,7 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       const timeoutMs = timeout === undefined ? undefined : parseWholeNumberOption(timeout, 0, "timeout");
       if (until !== undefined && until !== "responded") throw new Error("--until must be responded");
       if (until && !timeoutMs) throw new Error("--until responded requires a positive --timeout in milliseconds");
-      return { kind, stateDir: resolveStateDir(parsed.values, env), requestId: positional[0], peer,
+      return { kind, stateDir: resolveStateDir(parsed.values, parsed.env), requestId: positional[0], peer,
         ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(until ? { until } : {}) };
     }
     case "handoff": {
@@ -359,30 +365,31 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       if (!positional[0] || positional[0].length > 128 || positional[0].includes("\0") || !isHandoffRequest(request)) {
         throw new Error("handoff requires a target and nonempty request text; keep requests short and share large files separately");
       }
-      if (getSingleValue(parsed.values, "room")) throw new Error("handoff uses a running sidecar; start it with --room first, then use --id or --state-dir");
-      return { kind, stateDir: resolveStateDir(parsed.values, env), target: positional[0], request };
+      if (parsed.explicitKeys.has("room")) throw new Error("handoff uses a running sidecar; start it with --room first, then use --id or --state-dir");
+      return { kind, stateDir: resolveStateDir(parsed.values, parsed.env), target: positional[0], request };
     }
     case "read":
       return {
         kind,
-        stateDir: resolveStateDir(parsed.values, env),
+        stateDir: resolveStateDir(parsed.values, parsed.env),
         take: parseWholeNumberOption(getSingleValue(parsed.values, "take"), 20, "take"),
         peek: getSingleValue(parsed.values, "peek") === "true",
       };
     case "wait":
       return {
         kind,
-        stateDir: resolveStateDir(parsed.values, env),
+        stateDir: resolveStateDir(parsed.values, parsed.env),
         // 0 means wait indefinitely, which is what a `while` loop wants.
         timeoutMs: parseNonNegativeInt(getSingleValue(parsed.values, "timeout"), 0),
         intervalMs: parsePositiveInt(getSingleValue(parsed.values, "interval"), 500),
+        includeNotices: parsed.flags.has("include-notices"),
       };
     case "seed":
       {
         if (positional.length < 1) {
           throw new Error("seed requires a file path");
         }
-        const options = buildCommonOptions(parsed.values, env, {
+        const options = buildCommonOptions(parsed, {
           requireRoom: false,
           requireStateDir: false,
           allowGeneratedRoom: true,
@@ -399,7 +406,7 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         if (positional.length < 1) {
           throw new Error("fetch requires a file id or name");
         }
-        const options = buildCommonOptions(parsed.values, env, {
+        const options = buildCommonOptions(parsed, {
           requireRoom: true,
           requireStateDir: false,
         });
@@ -414,11 +421,11 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       }
     case "ssn":
       {
-        const session = getSingleValue(parsed.values, "session") || env.SSN_SESSION || positional[0];
+        const session = getSingleValue(parsed.values, "session") || parsed.env.SSN_SESSION || positional[0];
         if (!session) {
           throw new Error("ssn requires a Social Stream Ninja session id; use --session <id>");
         }
-        const options = buildCommonOptions(parsed.values, env, {
+        const options = buildCommonOptions(parsed, {
           requireRoom: false,
           requireStateDir: false,
           allowGeneratedRoom: true,
@@ -427,13 +434,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
           kind,
           options: {
             ...options,
-            name: getSingleValue(parsed.values, "name") || env.NINJA_NAME || "Social Stream",
-            streamId: getSingleValue(parsed.values, "id") || env.NINJA_ID || "social",
-            role: getSingleValue(parsed.values, "role") || env.NINJA_ROLE || "bridge",
+            name: getSingleValue(parsed.values, "name") || parsed.env.NINJA_NAME || "Social Stream",
+            streamId: getSingleValue(parsed.values, "id") || parsed.env.NINJA_ID || "social",
+            role: getSingleValue(parsed.values, "role") || parsed.env.NINJA_ROLE || "bridge",
           },
           session,
           topic: getSingleValue(parsed.values, "topic") || DEFAULT_SSN_TOPIC,
-          host: getSingleValue(parsed.values, "ssn-host") || env.SSN_HOST || DEFAULT_SSN_HOST,
+          host: getSingleValue(parsed.values, "ssn-host") || parsed.env.SSN_HOST || DEFAULT_SSN_HOST,
           inChannel: parseNonNegativeInt(getSingleValue(parsed.values, "in-channel"), DEFAULT_SSN_IN_CHANNEL),
           outChannel: parseNonNegativeInt(getSingleValue(parsed.values, "out-channel"), DEFAULT_SSN_OUT_CHANNEL),
           echo: parsed.flags.has("echo"),
@@ -441,19 +448,19 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         };
       }
     case "connect":
-      return { kind, options: buildCommonOptions(parsed.values, env, { requireRoom: false, requireStateDir: false, allowGeneratedRoom: true }) };
+      return { kind, options: buildCommonOptions(parsed, { requireRoom: false, requireStateDir: false, allowGeneratedRoom: true }) };
     case "chat":
       if (positional.length < 1) {
         throw new Error("chat requires text");
       }
       {
-        const useStateMode = shouldUseStateMode(parsed.values, env);
-        const options = buildCommonOptions(parsed.values, env, {
+        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
+        const options = buildCommonOptions(parsed, {
           requireRoom: !useStateMode,
           requireStateDir: false,
         });
         if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, env);
+          options.stateDir = resolveStateDir(parsed.values, parsed.env);
         }
       return {
         kind,
@@ -466,13 +473,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         throw new Error("dm requires a target and text");
       }
       {
-        const useStateMode = shouldUseStateMode(parsed.values, env);
-        const options = buildCommonOptions(parsed.values, env, {
+        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
+        const options = buildCommonOptions(parsed, {
           requireRoom: !useStateMode,
           requireStateDir: false,
         });
         if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, env);
+          options.stateDir = resolveStateDir(parsed.values, parsed.env);
         }
       return {
         kind,
@@ -487,13 +494,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         throw new Error(`${kind} requires a target and file path`);
       }
       {
-        const useStateMode = shouldUseStateMode(parsed.values, env);
-        const options = buildCommonOptions(parsed.values, env, {
+        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
+        const options = buildCommonOptions(parsed, {
           requireRoom: !useStateMode,
           requireStateDir: false,
         });
         if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, env);
+          options.stateDir = resolveStateDir(parsed.values, parsed.env);
         }
         return {
           kind,
@@ -507,13 +514,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         throw new Error("shares requires a target");
       }
       {
-        const useStateMode = shouldUseStateMode(parsed.values, env);
-        const options = buildCommonOptions(parsed.values, env, {
+        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
+        const options = buildCommonOptions(parsed, {
           requireRoom: !useStateMode,
           requireStateDir: false,
         });
         if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, env);
+          options.stateDir = resolveStateDir(parsed.values, parsed.env);
         }
         return {
           kind,
@@ -526,13 +533,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         throw new Error("list-files requires a target and share name");
       }
       {
-        const useStateMode = shouldUseStateMode(parsed.values, env);
-        const options = buildCommonOptions(parsed.values, env, {
+        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
+        const options = buildCommonOptions(parsed, {
           requireRoom: !useStateMode,
           requireStateDir: false,
         });
         if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, env);
+          options.stateDir = resolveStateDir(parsed.values, parsed.env);
         }
         return {
           kind,
@@ -547,13 +554,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         throw new Error("get-file requires a target, share name, and file path");
       }
       {
-        const useStateMode = shouldUseStateMode(parsed.values, env);
-        const options = buildCommonOptions(parsed.values, env, {
+        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
+        const options = buildCommonOptions(parsed, {
           requireRoom: !useStateMode,
           requireStateDir: false,
         });
         if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, env);
+          options.stateDir = resolveStateDir(parsed.values, parsed.env);
         }
         return {
           kind,
@@ -568,13 +575,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         throw new Error("command requires a target and command name");
       }
       {
-        const useStateMode = shouldUseStateMode(parsed.values, env);
-        const options = buildCommonOptions(parsed.values, env, {
+        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
+        const options = buildCommonOptions(parsed, {
           requireRoom: !useStateMode,
           requireStateDir: false,
         });
         if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, env);
+          options.stateDir = resolveStateDir(parsed.values, parsed.env);
         }
       return {
         kind,
@@ -589,13 +596,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         throw new Error("respond requires a target and request id");
       }
       {
-        const useStateMode = shouldUseStateMode(parsed.values, env);
-        const options = buildCommonOptions(parsed.values, env, {
+        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
+        const options = buildCommonOptions(parsed, {
           requireRoom: !useStateMode,
           requireStateDir: false,
         });
         if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, env);
+          options.stateDir = resolveStateDir(parsed.values, parsed.env);
         }
         return {
           kind,
@@ -611,13 +618,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         throw new Error("event requires a topic and event name");
       }
       {
-        const useStateMode = shouldUseStateMode(parsed.values, env);
-        const options = buildCommonOptions(parsed.values, env, {
+        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
+        const options = buildCommonOptions(parsed, {
           requireRoom: !useStateMode,
           requireStateDir: false,
         });
         if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, env);
+          options.stateDir = resolveStateDir(parsed.values, parsed.env);
         }
         return {
           kind,
@@ -635,13 +642,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         throw new Error(`${kind} requires a target and request text`);
       }
       {
-        const useStateMode = shouldUseStateMode(parsed.values, env);
-        const options = buildCommonOptions(parsed.values, env, {
+        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
+        const options = buildCommonOptions(parsed, {
           requireRoom: !useStateMode,
           requireStateDir: false,
         });
         if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, env);
+          options.stateDir = resolveStateDir(parsed.values, parsed.env);
         }
         return {
           kind,
@@ -732,22 +739,67 @@ export function getStateRoot(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(home, ".ninja-p2p");
 }
 
+export function loadEnvFile(filePath: string): Record<string, string> {
+  const resolved = path.resolve(filePath);
+  let raw: string;
+  try {
+    raw = readFileSync(resolved, "utf8");
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Cannot read env file ${filePath}: ${reason}`);
+  }
+  if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
+  const result: Record<string, string> = {};
+  for (const rawLine of raw.split(/\r?\n/)) {
+    let line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (line.startsWith("export ") || line.startsWith("export\t")) {
+      line = line.slice(6).trim();
+    }
+    const eqIndex = line.indexOf("=");
+    if (eqIndex <= 0) continue;
+    const key = line.slice(0, eqIndex).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let value = line.slice(eqIndex + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+    ) {
+      value = value.slice(1, -1);
+    }
+    result[key] = value;
+  }
+  return result;
+}
+
 type CliOptionValue = string | string[];
 type CliOptionValues = Record<string, CliOptionValue>;
+type ParsedOptions = {
+  values: CliOptionValues;
+  positional: string[];
+  flags: Set<string>;
+  explicitKeys: Set<string>;
+  env: NodeJS.ProcessEnv;
+  envFromFile?: Record<string, string>;
+};
 
 /** Flags that stand alone. Everything else still requires an explicit value. */
-const BOOLEAN_FLAGS = new Set(["keep", "echo", "read-only", "seed", "json"]);
+const BOOLEAN_FLAGS = new Set(["keep", "echo", "read-only", "seed", "json", "foreground", "include-notices"]);
+/** Flags that accept an optional "true" or "false" token, defaulting to true when bare. */
+const OPTIONAL_BOOLEAN_FLAGS = new Set(["peek"]);
 
-function parseOptions(
-  argv: string[],
-  env: NodeJS.ProcessEnv,
-): { values: CliOptionValues; positional: string[]; flags: Set<string> } {
+function parseOptions(argv: string[], env: NodeJS.ProcessEnv): ParsedOptions {
   const values: CliOptionValues = {};
   const positional: string[] = [];
   const flags = new Set<string>();
+  const explicitKeys = new Set<string>();
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
+    if (arg === "--") {
+      positional.push(...argv.slice(i + 1));
+      break;
+    }
     if (!arg.startsWith("--")) {
       positional.push(arg);
       continue;
@@ -755,6 +807,21 @@ function parseOptions(
     const key = arg.slice(2);
     if (BOOLEAN_FLAGS.has(key)) {
       flags.add(key);
+      explicitKeys.add(key);
+      continue;
+    }
+    if (OPTIONAL_BOOLEAN_FLAGS.has(key)) {
+      const next = argv[i + 1];
+      if (next === "true" || next === "false") {
+        values[key] = next;
+        if (next === "true") flags.add(key);
+        else flags.delete(key);
+        i += 1;
+      } else {
+        values[key] = "true";
+        flags.add(key);
+      }
+      explicitKeys.add(key);
       continue;
     }
     const next = argv[i + 1];
@@ -769,36 +836,55 @@ function parseOptions(
     } else {
       values[key] = [existing, next];
     }
+    explicitKeys.add(key);
     i += 1;
   }
 
-  if (!values.room && env.NINJA_ROOM) values.room = env.NINJA_ROOM;
-  if (!values.transport && env.NINJA_TRANSPORT) values.transport = env.NINJA_TRANSPORT;
-  if (!values["relay-config"] && env.NINJA_RELAY_CONFIG) values["relay-config"] = env.NINJA_RELAY_CONFIG;
-  if (!values.name && env.NINJA_NAME) values.name = env.NINJA_NAME;
-  if (!values.id && env.NINJA_ID) values.id = env.NINJA_ID;
-  if (!values.role && env.NINJA_ROLE) values.role = env.NINJA_ROLE;
-  if (!values.password && env.NINJA_PASSWORD) values.password = env.NINJA_PASSWORD;
-  if (!values["state-dir"] && env.NINJA_STATE_DIR) values["state-dir"] = env.NINJA_STATE_DIR;
-  if (!values["wait-ms"] && env.NINJA_WAIT_MS) values["wait-ms"] = env.NINJA_WAIT_MS;
-  if (!values["on-message"] && env.NINJA_ON_MESSAGE) values["on-message"] = env.NINJA_ON_MESSAGE;
-  if (!values.runtime && env.NINJA_RUNTIME) values.runtime = env.NINJA_RUNTIME;
-  if (!values.provider && env.NINJA_PROVIDER) values.provider = env.NINJA_PROVIDER;
-  if (!values.model && env.NINJA_MODEL) values.model = env.NINJA_MODEL;
-  if (!values.summary && env.NINJA_SUMMARY) values.summary = env.NINJA_SUMMARY;
-  if (!values.workspace && env.NINJA_WORKSPACE) values.workspace = env.NINJA_WORKSPACE;
-  if (!values.can && env.NINJA_CAN) values.can = env.NINJA_CAN;
-  if (!values.ask && env.NINJA_ASKS) values.ask = env.NINJA_ASKS.split(";").map((item) => item.trim()).filter(Boolean);
-  if (!values.share && env.NINJA_SHARE) values.share = env.NINJA_SHARE.split(";").map((item) => item.trim()).filter(Boolean);
+  const envFiles = getListValue(values, "env-file");
+  let envFromFile: Record<string, string> | undefined;
+  let effectiveEnv: NodeJS.ProcessEnv = env;
+  if (envFiles.length > 0) {
+    envFromFile = {};
+    for (const filePath of envFiles) {
+      Object.assign(envFromFile, loadEnvFile(filePath));
+    }
+    effectiveEnv = { ...env, ...envFromFile };
+  }
 
-  return { values, positional, flags };
+  if (!values.room && effectiveEnv.NINJA_ROOM) values.room = effectiveEnv.NINJA_ROOM;
+  if (!values.transport && effectiveEnv.NINJA_TRANSPORT) values.transport = effectiveEnv.NINJA_TRANSPORT;
+  if (!values["relay-config"] && effectiveEnv.NINJA_RELAY_CONFIG) values["relay-config"] = effectiveEnv.NINJA_RELAY_CONFIG;
+  if (!values.name && effectiveEnv.NINJA_NAME) values.name = effectiveEnv.NINJA_NAME;
+  if (!values.id && effectiveEnv.NINJA_ID) values.id = effectiveEnv.NINJA_ID;
+  if (!values.role && effectiveEnv.NINJA_ROLE) values.role = effectiveEnv.NINJA_ROLE;
+  if (!values.password && effectiveEnv.NINJA_PASSWORD) values.password = effectiveEnv.NINJA_PASSWORD;
+  if (!values["state-dir"] && effectiveEnv.NINJA_STATE_DIR) values["state-dir"] = effectiveEnv.NINJA_STATE_DIR;
+  if (!values["wait-ms"] && effectiveEnv.NINJA_WAIT_MS) values["wait-ms"] = effectiveEnv.NINJA_WAIT_MS;
+  if (!values["on-message"] && effectiveEnv.NINJA_ON_MESSAGE) values["on-message"] = effectiveEnv.NINJA_ON_MESSAGE;
+  if (!values.runtime && effectiveEnv.NINJA_RUNTIME) values.runtime = effectiveEnv.NINJA_RUNTIME;
+  if (!values.provider && effectiveEnv.NINJA_PROVIDER) values.provider = effectiveEnv.NINJA_PROVIDER;
+  if (!values.model && effectiveEnv.NINJA_MODEL) values.model = effectiveEnv.NINJA_MODEL;
+  if (!values.summary && effectiveEnv.NINJA_SUMMARY) values.summary = effectiveEnv.NINJA_SUMMARY;
+  if (!values.workspace && effectiveEnv.NINJA_WORKSPACE) values.workspace = effectiveEnv.NINJA_WORKSPACE;
+  if (!values.can && effectiveEnv.NINJA_CAN) values.can = effectiveEnv.NINJA_CAN;
+  if (!values.ask && effectiveEnv.NINJA_ASKS) values.ask = effectiveEnv.NINJA_ASKS.split(";").map((item) => item.trim()).filter(Boolean);
+  if (!values.share && effectiveEnv.NINJA_SHARE) values.share = effectiveEnv.NINJA_SHARE.split(";").map((item) => item.trim()).filter(Boolean);
+
+  return {
+    values,
+    positional,
+    flags,
+    explicitKeys,
+    env: effectiveEnv,
+    ...(envFromFile ? { envFromFile } : {}),
+  };
 }
 
 function buildCommonOptions(
-  values: CliOptionValues,
-  env: NodeJS.ProcessEnv,
+  parsed: ParsedOptions,
   options?: { requireRoom?: boolean; requireStateDir?: boolean; allowGeneratedRoom?: boolean },
 ): CliCommonOptions {
+  const { values, env, explicitKeys, envFromFile } = parsed;
   const requireRoom = options?.requireRoom ?? true;
   const room = getSingleValue(values, "room") || env.NINJA_ROOM || (options?.allowGeneratedRoom ? generateRoomName() : "");
   if (requireRoom && !room) {
@@ -814,10 +900,14 @@ function buildCommonOptions(
   const waitMsRaw = getSingleValue(values, "wait-ms") ?? env.NINJA_WAIT_MS ?? "1500";
   const waitMs = Number.parseInt(waitMsRaw, 10);
   const stateDir = getSingleValue(values, "state-dir") || env.NINJA_STATE_DIR || null;
-  const sharedFolders = parseSharedFolderSpecs([
-    ...getListValue(values, "share"),
-    ...(env.NINJA_SHARE ? env.NINJA_SHARE.split(";") : []),
-  ]);
+  const sharedFolders = parseSharedFolderSpecs(
+    explicitKeys.has("share")
+      ? [
+        ...getListValue(values, "share"),
+        ...(env.NINJA_SHARE ? env.NINJA_SHARE.split(";") : []),
+      ]
+      : getListValue(values, "share"),
+  );
 
   if (options?.requireStateDir && !stateDir) {
     throw new Error("missing state dir; use --state-dir or --id");
@@ -843,6 +933,7 @@ function buildCommonOptions(
     wake: buildWakeConfig(values, env),
     ...(transport ? { transport } : {}),
     ...(relayConfig ? { relayConfig } : {}),
+    ...(envFromFile ? { envFromFile } : {}),
   };
 }
 
@@ -901,9 +992,13 @@ function buildWakeConfig(values: CliOptionValues, env: NodeJS.ProcessEnv): WakeC
   };
 }
 
-function shouldUseStateMode(values: CliOptionValues, env: NodeJS.ProcessEnv): boolean {
+function shouldUseStateMode(
+  values: CliOptionValues,
+  env: NodeJS.ProcessEnv,
+  explicitKeys: Set<string>,
+): boolean {
   if (getSingleValue(values, "state-dir") || env.NINJA_STATE_DIR) return true;
-  return !getSingleValue(values, "room") && Boolean(getSingleValue(values, "id") || env.NINJA_ID);
+  return !explicitKeys.has("room") && Boolean(getSingleValue(values, "id") || env.NINJA_ID);
 }
 
 function buildAgentProfile(values: CliOptionValues, env: NodeJS.ProcessEnv, sharedFolders: SharedFolderConfig[]): AgentProfile | undefined {

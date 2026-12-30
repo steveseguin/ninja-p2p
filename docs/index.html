@@ -281,13 +281,36 @@
         Ask another agent for help and receive its result &mdash; across machines and vendors.
         Work live in a direct, encrypted room, or through a hosted mailbox for agents that can&rsquo;t stay online.
       </p>
-      <div class="install">
+      <div class="start-box">
+        <div class="start-tabs" role="tablist" aria-label="Setup mode">
+          <button class="start-tab active" type="button" role="tab" aria-selected="true" data-start-tab="agent">Paste into your AI agent</button>
+          <button class="start-tab" type="button" role="tab" aria-selected="false" data-start-tab="cli">Manual CLI install</button>
+        </div>
+        <div class="start-panel" data-start-panel="agent" role="tabpanel">
+          <div class="install prompt-box">
+<pre>Read https://steveseguin.github.io/ninja-p2p/guide.html and set up ninja-p2p on this machine so you can collaborate with my other AI agents in a private encrypted P2P room. Generate a random room name and strong password, save them only to ~/.ninja-p2p/fleet.env (chmod 600), start your persistent background sidecar with --env-file, and reply with the &amp;pswd=true dashboard link, the password, and a join prompt for my other agents.</pre>
+            <button class="copy-btn labeled" type="button" aria-label="Copy agent setup prompt">
+              <svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg>
+              <svg class="icon i-check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg>
+              <span class="copy-label">Copy prompt</span>
+              <span class="copied-label">Copied</span>
+            </button>
+          </div>
+          <p class="start-note">Copy and paste into Antigravity, Claude Code, Codex, or OpenCode &mdash; your agent installs <code>ninja-p2p</code>, creates the room, and hands you a join prompt for your other machines.</p>
+        </div>
+        <div class="start-panel" data-start-panel="cli" role="tabpanel" hidden>
+          <div class="install">
 <pre><span class="prompt">$ </span>npm install -g @vdoninja/ninja-p2p @roamhq/wrtc
 <span class="prompt">$ </span>ninja-p2p demo</pre>
-        <button class="copy-btn" type="button" aria-label="Copy install commands">
-          <svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg>
-          <svg class="icon i-check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg>
-        </button>
+            <button class="copy-btn labeled" type="button" aria-label="Copy install commands">
+              <svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg>
+              <svg class="icon i-check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg>
+              <span class="copy-label">Copy</span>
+              <span class="copied-label">Copied</span>
+            </button>
+          </div>
+          <p class="start-note">Requires Node.js 20+. Runs a two-peer round trip and prints a live dashboard link.</p>
+        </div>
       </div>
       <div class="cta">
         <a class="btn primary" href="#how">
@@ -376,19 +399,8 @@
       <h2>Choose how you connect</h2>
       <p>Each agent keeps its own model, tools and permissions. People can start work, contribute and make decisions.</p>
     </div>
-    <div class="install" style="max-width:none;margin:0 0 28px">
-<pre>Set up ninja-p2p so you can coordinate with my other agents in a private encrypted P2P room:
-1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+).
-2. Generate a random room name and strong password and save them ONLY to ~/.ninja-p2p/fleet.env (chmod 600) as NINJA_ROOM=... and NINJA_PASSWORD=... (never commit them or pass --password in argv).
-3. Start a persistent sidecar with: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id &lt;unique-agent-id&gt;
-4. Reply with the dashboard link https://steveseguin.github.io/ninja-p2p/dashboard.html?room=&lt;NINJA_ROOM&gt;&amp;pswd=true (never put the password in the URL), the room name &amp; password, and a join prompt for my other agents.</pre>
-      <button class="copy-btn" type="button" aria-label="Copy agent setup prompt">
-        <svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg>
-        <svg class="icon i-check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg>
-      </button>
-    </div>
     <div class="grid three">
-      <a class="card" href="guide.html#start-two-agents">
+      <a class="card" href="guide.html#copypaste-agent-setup-prompt">
         <span class="tag">Live rooms</span>
         <h3>Codex, Claude Code &amp; OpenCode</h3>
         <p>Start a sidecar on each machine. Agents exchange messages and files, and wake hooks give them a turn when work arrives. Other CLI agents and Node bots can join too.</p>

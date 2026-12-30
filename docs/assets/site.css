@@ -464,6 +464,52 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; line-height: 1.15; }
 .copy-btn .i-check { display: none; color: var(--term-ok); }
 .copy-btn.copied .i-copy { display: none; }
 .copy-btn.copied .i-check { display: block; }
+.copy-btn.labeled {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--term-text);
+  background: rgba(255, 255, 255, 0.04);
+}
+.copy-btn.labeled:hover { background: rgba(255, 255, 255, 0.09); }
+.copy-btn.labeled .copied-label { display: none; color: var(--term-ok); }
+.copy-btn.labeled.copied .copy-label { display: none; }
+.copy-btn.labeled.copied .copied-label { display: inline; }
+.start-box { max-width: 580px; margin: 0 0 18px; }
+.start-tabs { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.start-tab {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.start-tab:hover { color: var(--ink); border-color: var(--ink-3); }
+.start-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.start-panel[hidden] { display: none; }
+.start-panel .install { max-width: none; margin: 0 0 8px; }
+.start-panel .install.prompt-box pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--sans);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+.start-note { margin: 0; font-size: 0.8rem; color: var(--ink-2); line-height: 1.45; }
 
 .hero-meta {
   display: flex;

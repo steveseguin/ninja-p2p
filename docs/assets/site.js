@@ -84,6 +84,25 @@
     });
   }
 
+  // ── Hero start mode tabs (AI agent prompt vs manual CLI) ────────────────
+  document.querySelectorAll(".start-box").forEach(function (box) {
+    var tabs = box.querySelectorAll(".start-tab");
+    var panels = box.querySelectorAll(".start-panel");
+    tabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        var target = tab.getAttribute("data-start-tab");
+        tabs.forEach(function (t) {
+          var on = t === tab;
+          t.classList.toggle("active", on);
+          t.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        panels.forEach(function (p) {
+          p.hidden = p.getAttribute("data-start-panel") !== target;
+        });
+      });
+    });
+  });
+
   // ── Copy buttons ─────────────────────────────────────────────────────────
   document.querySelectorAll(".copy-btn").forEach(function (button) {
     button.addEventListener("click", function () {

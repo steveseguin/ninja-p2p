@@ -16,6 +16,7 @@ import {
   createFileAckPayload,
   discardIncomingTransfer,
   sendFileFromPath,
+  validatePendingFileTransfer,
   type CompletedTransferResult,
 } from "./file-transfer.js";
 import { VDOBridge, type VDOBridgeOptions } from "./vdo-bridge.js";
@@ -1126,7 +1127,6 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
     writePeersSnapshot(options.stateDir!, bridge.peers.toJSON());
   };
 
-  const flushOutbox = (): void => flushAgentOutbox(bridge, options.stateDir!);
   bridge.on("transport:connection", () => syncSession());
   bridge.on("relayGap", () => console.error("[P2P] Relay history lost; confirmed handoffs will retry. Reconcile ordinary messages and transfers."));
   bridge.on("relayReceipt", (receipt) => {
@@ -1255,9 +1255,11 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
     syncSession(true);
   });
 
-  const stopWatching = watchOutbox(ensureAgentState(options.stateDir).outboxDir, flushOutbox);
+  const stopWatching = watchOutbox(ensureAgentState(options.stateDir).outboxDir, () => {
+    flushAgentOutbox(bridge, options.stateDir!, "watch");
+  });
   const heartbeatTimer = setInterval(() => {
-    flushOutbox();
+    flushAgentOutbox(bridge, options.stateDir!);
     syncSession(true);
   }, 500);
   if (heartbeatTimer.unref) heartbeatTimer.unref();
@@ -1516,7 +1518,11 @@ export function watchOutbox(folder: string, flush: () => void): () => void {
   return close;
 }
 
-export function flushAgentOutbox(bridge: VDOBridge, stateDir: string): void {
+export function flushAgentOutbox(
+  bridge: VDOBridge,
+  stateDir: string,
+  trigger: "heartbeat" | "watch" = "heartbeat",
+): void {
   const blockedTargets = new Set<string>();
   for (const item of listQueuedAgentActions(stateDir)) {
     const direct = item.action.kind === "dm" || item.action.kind === "command" || item.action.kind === "response" || item.action.kind === "handoff";
@@ -1537,18 +1543,21 @@ export function flushAgentOutbox(bridge: VDOBridge, stateDir: string): void {
       }
       switch (item.action.kind) {
         case "chat":
+          // Leave early broadcasts for the heartbeat, which still records offline chat in history.
+          if (trigger === "watch" && bridge.getTransport() === "webrtc" && !bridge.hasOpenDataChannel()) continue;
           bridge.chat(item.action.text);
           break;
-        case "send_file":
-          sendFileFromPath(
-            bridge,
-            item.action.target,
-            item.action.filePath,
-            item.action.transferKind,
-            undefined,
-            item.action.id,
-          );
+        case "send_file": {
+          const { target, filePath, transferKind, id } = item.action;
+          // Only defer before the first offer. A failed send may already have reached the peer.
+          if (!bridge.isConnected() || !bridge.peers.isConnected(target) ||
+              (bridge.getSDK() && !bridge.hasOpenDataChannel(target))) {
+            validatePendingFileTransfer(filePath, id);
+            continue;
+          }
+          sendFileFromPath(bridge, target, filePath, transferKind, undefined, id);
           break;
+        }
         case "event":
           bridge.publishEvent(item.action.topic, item.action.eventKind, item.action.data);
           break;
@@ -1568,9 +1577,6 @@ export function flushAgentOutbox(bridge: VDOBridge, stateDir: string): void {
       if (direct && "target" in item.action) {
         blockedTargets.add(item.action.target);
         console.error(`[P2P] Outbox action ${item.action.id} remains queued:`, error);
-        continue;
-      }
-      if (item.action.kind === "send_file" && error instanceof Error && /peer is not connected/i.test(error.message)) {
         continue;
       }
       storeInboxMessage(stateDir, createFileTransferEventEnvelope(bridge.identity, "file_send_failed", {

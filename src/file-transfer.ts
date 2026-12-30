@@ -86,7 +86,7 @@ type TransferPaths = {
   tempPath: string;
 };
 
-export function prepareFileTransferFromPath(filePath: string, kind: FileTransferKind = "file"): PreparedFileTransfer {
+function resolveTransferPath(filePath: string): string {
   const resolved = path.resolve(filePath);
   const file = statSync(resolved);
   if (!file.isFile()) throw new Error(`not a file: ${resolved}`);
@@ -96,6 +96,17 @@ export function prepareFileTransferFromPath(filePath: string, kind: FileTransfer
         "(use `ninja-p2p seed` / `fetch` for larger files)",
     );
   }
+  return resolved;
+}
+
+/** Check a deferred transfer without reading and hashing the whole file every heartbeat. */
+export function validatePendingFileTransfer(filePath: string, transferId: string): void {
+  validateTransferId(transferId);
+  closeSync(openSync(resolveTransferPath(filePath), "r"));
+}
+
+export function prepareFileTransferFromPath(filePath: string, kind: FileTransferKind = "file"): PreparedFileTransfer {
+  const resolved = resolveTransferPath(filePath);
   const bytes = new Uint8Array(readFileSync(resolved));
   if (bytes.byteLength > MAX_BASIC_TRANSFER_SIZE) {
     throw new Error(`file grew beyond the ${MAX_BASIC_TRANSFER_SIZE}-byte simple-transfer limit while reading`);

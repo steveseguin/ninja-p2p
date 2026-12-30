@@ -167,8 +167,8 @@ test("the dashboard remembers room passwords per room in localStorage and clears
   )() as {
     ROOM_PASSWORDS_KEY: string;
     REMEMBER_PASSWORD_KEY: string;
-    readRoomPasswordMap: (storage: unknown) => Record<string, string>;
-    loadSavedRoomPassword: (room: string, storage: unknown) => string;
+    readRoomPasswordMap: (storage: unknown) => Record<string, string | false>;
+    loadSavedRoomPassword: (room: string, storage: unknown) => string | false;
     saveRoomPassword: (room: string, password: string, remember: boolean, storage: unknown) => void;
     clearSavedRoomPasswords: (storage: unknown) => void;
   };
@@ -187,14 +187,20 @@ test("the dashboard remembers room passwords per room in localStorage and clears
   assert.equal(helpers.loadSavedRoomPassword("room_beta", mockStorage), "pw-beta");
   assert.equal(helpers.loadSavedRoomPassword("room_other", mockStorage), "");
 
-  // Joining a room with empty password or "false" removes only that room's saved password.
+  // A remembered open room is distinct from a room the user hasn't visited.
   helpers.saveRoomPassword("room_alpha", "", true, mockStorage);
-  assert.equal(helpers.loadSavedRoomPassword("room_alpha", mockStorage), "");
+  assert.equal(helpers.loadSavedRoomPassword("room_alpha", mockStorage), false);
+  assert.equal(helpers.loadSavedRoomPassword("room_other", mockStorage), "");
   assert.equal(helpers.loadSavedRoomPassword("room_beta", mockStorage), "pw-beta");
+  helpers.saveRoomPassword("room_alpha", "changed", true, mockStorage);
+  assert.equal(helpers.loadSavedRoomPassword("room_alpha", mockStorage), "changed");
+  helpers.saveRoomPassword("room_alpha", "false", true, mockStorage);
+  assert.equal(helpers.loadSavedRoomPassword("room_alpha", mockStorage), false);
 
   // Unchecking Remember password removes all saved room passwords and records opt-out.
   helpers.saveRoomPassword("room_beta", "pw-beta", false, mockStorage);
   assert.equal(helpers.loadSavedRoomPassword("room_beta", mockStorage), "");
+  assert.equal(helpers.loadSavedRoomPassword("room_alpha", mockStorage), "");
   assert.equal(store.get(helpers.REMEMBER_PASSWORD_KEY), "false");
   assert.equal(store.has(helpers.ROOM_PASSWORDS_KEY), false);
 
@@ -310,19 +316,21 @@ test("the dashboard supports multi-line Shift+Enter chat composition and opt-in 
   assert.match(rootDashboard, /Notification\.requestPermission\(\)/);
 });
 
-test("the dashboard prompts for password on &pswd=true and generates secret-free share links and agent prompts", () => {
+test("the dashboard asks before joining an unknown room and keeps passwords out of links and prompts", () => {
   assert.match(rootDashboard, /id="pw-modal"/);
   assert.match(rootDashboard, /id="btn-copy-link"/);
   assert.match(rootDashboard, /id="btn-copy-prompt"/);
-  assert.match(rootDashboard, /if \(urlPwState\.promptPassword && !inpPassword\.value\.trim\(\)\) \{\s*openPasswordModal/);
+  assert.match(rootDashboard, /btnModalNoPw\.hidden = required/);
+  assert.match(rootDashboard, /if \(!room \|\| isRoomPlaceholder\(room\)\)/);
 
   const start = rootDashboard.indexOf("function parseUrlPasswordParams(searchParams)");
   const end = rootDashboard.indexOf("const params = new URLSearchParams(window.location.search);");
   assert.ok(start !== -1 && end > start, "URL password and share helpers must exist in dashboard.html");
   const helperCode = rootDashboard.slice(start, end);
   const helpers = new Function(
-    `${helperCode}\nreturn { parseUrlPasswordParams, buildRoomShareUrl, buildAgentJoinPrompt };`,
+    `${helperCode}\nreturn { parseUrlPasswordParams, isRoomPlaceholder, buildRoomShareUrl, buildAgentJoinPrompt };`,
   )() as {
+    isRoomPlaceholder: (room: string) => boolean;
     parseUrlPasswordParams: (p: URLSearchParams) => { promptPassword: boolean; explicitPassword: string; noPassword: boolean };
     buildRoomShareUrl: (base: string, room: string, hasPassword: boolean) => string;
     buildAgentJoinPrompt: (room: string, hasPassword: boolean) => string;
@@ -345,6 +353,10 @@ test("the dashboard prompts for password on &pswd=true and generates secret-free
     { promptPassword: false, explicitPassword: "", noPassword: false },
   );
 
+  assert.equal(helpers.isRoomPlaceholder(" <NINJA_ROOM> "), true);
+  assert.equal(helpers.isRoomPlaceholder(new URLSearchParams("room=%3CNINJA_ROOM%3E").get("room")!), true);
+  assert.equal(helpers.isRoomPlaceholder("my_ninja_room"), false);
+
   const protectedLink = helpers.buildRoomShareUrl("https://ninjap2p.com/dashboard.html?room=old&password=leak", "ag_fleet_123", true);
   assert.equal(protectedLink, "https://ninjap2p.com/dashboard.html?room=ag_fleet_123&pswd=true");
   const openLink = helpers.buildRoomShareUrl("https://ninjap2p.com/dashboard.html", "ag_fleet_123", false);
@@ -355,7 +367,8 @@ test("the dashboard prompts for password on &pswd=true and generates secret-free
   assert.match(joinPrompt, /<ROOM_PASSWORD>/);
   assert.match(joinPrompt, /--env-file/);
   const freshPrompt = helpers.buildAgentJoinPrompt("", true);
-  assert.match(freshPrompt, /pswd=true/);
+  assert.match(freshPrompt, /dashboard\.html\?room=/);
+  assert.doesNotMatch(freshPrompt, /pswd=|<NINJA_ROOM>/);
 });
 
 

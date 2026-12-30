@@ -464,30 +464,13 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; line-height: 1.15; }
 .copy-btn .i-check { display: none; color: var(--term-ok); }
 .copy-btn.copied .i-copy { display: none; }
 .copy-btn.copied .i-check { display: block; }
-.copy-btn.labeled {
-  width: auto;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 14px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--term-text);
-  background: rgba(255, 255, 255, 0.04);
-}
-.copy-btn.labeled:hover { background: rgba(255, 255, 255, 0.1); }
-.copy-btn.labeled .copied-label { display: none; color: var(--term-ok); }
-.copy-btn.labeled.copied .copy-label { display: none; }
-.copy-btn.labeled.copied .copied-label { display: inline; }
 .start-box { max-width: 560px; margin: 0 0 18px; }
 .start-tabs { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
 .start-tab {
   appearance: none;
   border: 1px solid var(--line);
   background: var(--surface);
-  color: var(--ink-2);
+  color: var(--text);
   border-radius: 999px;
   padding: 5px 12px;
   font-size: 0.8rem;
@@ -495,7 +478,10 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; line-height: 1.15; }
   cursor: pointer;
   transition: background .15s, color .15s, border-color .15s;
 }
-.start-tab:hover { color: var(--ink); border-color: var(--ink-3); }
+.start-tab:hover { border-color: var(--muted); }
+@media (max-width: 350px) {
+  .start-tab { padding-inline: 6px; font-size: 0.75rem; }
+}
 .start-tab.active {
   background: var(--accent);
   border-color: var(--accent);
@@ -503,9 +489,13 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; line-height: 1.15; }
 }
 .start-panel[hidden] { display: none; }
 .start-panel .install { max-width: none; margin: 0 0 8px; }
-.start-panel .install.prompt-box {
+.install.prompt-box {
+  max-width: none;
   flex-direction: column;
   align-items: stretch;
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
 }
 .prompt-bar {
   display: flex;
@@ -513,34 +503,47 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; line-height: 1.15; }
   justify-content: space-between;
   gap: 10px;
   padding: 7px 10px 7px 14px;
-  border-bottom: 1px solid var(--term-line);
-  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
 }
 .prompt-bar-title {
   font-size: 0.76rem;
   font-weight: 600;
-  color: var(--term-dim);
+  color: var(--muted);
   letter-spacing: 0.01em;
 }
-.prompt-bar .copy-btn.labeled {
-  border-left: 0;
-  border: 1px solid var(--term-line);
-  border-radius: 6px;
+.prompt-bar .copy-btn {
+  width: auto;
+  flex-shrink: 0;
+  gap: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
   padding: 5px 11px;
-  font-size: 0.78rem;
-  background: rgba(255, 255, 255, 0.06);
+  font: 600 0.78rem var(--sans);
+  white-space: nowrap;
+  background: var(--surface);
+  color: var(--text);
 }
-.start-panel .install.prompt-box pre {
+.prompt-bar .copy-btn:hover { border-color: var(--muted); }
+.prompt-bar .copy-btn.copied { color: var(--ok); }
+.prompt-bar .copy-btn .i-check { color: inherit; }
+/* Both labels size the same grid cell so copying cannot reflow the header. */
+.prompt-bar .copy-label, .prompt-bar .copied-label { grid-area: 1 / 2; }
+.prompt-bar .copied-label, .prompt-bar .copied .copy-label { visibility: hidden; }
+.prompt-bar .copied .copied-label { visibility: visible; }
+.install.prompt-box pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 0.83rem;
   line-height: 1.5;
   padding: 10px 14px;
   max-height: 92px;
+  scrollbar-color: var(--muted) transparent;
   overflow-y: auto;
   overflow-x: hidden;
 }
-.start-note { margin: 0; font-size: 0.8rem; color: var(--ink-2); line-height: 1.45; }
+.prose .prompt-box pre { max-height: 14rem; }
+.start-note { margin: 0; font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
 
 .hero-meta {
   display: flex;

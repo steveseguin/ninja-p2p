@@ -1203,13 +1203,12 @@ export function formatCompactInboxMessage(envelope: MessageEnvelope): string {
   }
   if (envelope.type === "handoff") {
     const req = typeof payload?.request === "string" ? payload.request : JSON.stringify(envelope.payload);
-    const reqId = typeof payload?.requestId === "string" ? ` (${payload.requestId})` : "";
-    return `[${time}] handoff${reqId} ${from} ${target}: ${req}`;
+    return `[${time}] handoff(${envelope.id}) ${from} ${target}: ${req}`;
   }
   if (envelope.type === "command") {
     const cmd = typeof payload?.command === "string" ? payload.command : "?";
     const args = payload?.args !== undefined ? ` ${JSON.stringify(payload.args)}` : "";
-    return `[${time}] command ${from} ${target}: ${cmd}${args}`;
+    return `[${time}] command(${envelope.id}) ${from} ${target}: ${cmd}${args}`;
   }
   if (envelope.type === "command_response") {
     const reqId = typeof payload?.requestId === "string" ? payload.requestId : "?";

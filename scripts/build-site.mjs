@@ -158,6 +158,12 @@ function renderMarkdown(source, page) {
       },
       code({ text, lang }) {
         const language = (lang ?? "").split(/\s/)[0];
+        if (language === "prompt") {
+          return `<div class="install prompt-box"><div class="prompt-bar"><span class="prompt-bar-title">Scroll to read</span>`
+            + `<button class="copy-btn" type="button" aria-label="Copy agent setup prompt">${icon("copy", "i-copy")}${icon("check", "i-check")}`
+            + `<span class="copy-label">Copy prompt</span><span class="copied-label">Copied</span></button></div>`
+            + `<pre>${escapeHtml(text)}</pre></div>\n`;
+        }
         const label = language && language !== "text" ? `<span class="lang">${escapeHtml(language)}</span>` : "";
         return `<div class="codeblock">${label}<pre><code>${highlight(text, language)}</code></pre>`
           + `<button class="copy-btn" type="button" aria-label="Copy code">${icon("copy", "i-copy")}${icon("check", "i-check")}</button></div>\n`;

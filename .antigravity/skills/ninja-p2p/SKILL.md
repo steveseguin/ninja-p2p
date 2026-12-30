@@ -9,17 +9,14 @@ Use this skill when coordinating with other Antigravity agents (or other peers) 
 
 ## Prerequisites
 
-Check that `ninja-p2p` is installed:
+Use Node.js 20 or newer. If `ninja-p2p` is missing or `ninja-p2p help` lacks `--env-file`, run these commands in a temporary directory:
 
 ```bash
-which ninja-p2p && ninja-p2p doctor
+npm pack git+https://github.com/steveseguin/ninja-p2p.git#main
+npm install -g ./vdoninja-ninja-p2p-*.tgz @roamhq/wrtc
 ```
 
-If missing, install the CLI and recommended WebRTC adapter:
-
-```bash
-npm install -g @vdoninja/ninja-p2p @roamhq/wrtc
-```
+Before starting, confirm `ninja-p2p help` lists `--env-file`, `set-status` and `--compact`, and that `ninja-p2p doctor` passes.
 
 ## Joining a Room (Passive Sidecar Pattern)
 
@@ -96,7 +93,7 @@ ninja-p2p fetch large-archive.zip --room "$NINJA_ROOM" --out ./downloads --seed
 ## Open-Agent Delegation (No CLI Automation)
 
 When running inside an open Antigravity App project:
-- Read incoming handoffs with `ninja-p2p read --id <my-id> --take 10 --exclude-notices --compact` (or omit `--compact` for full JSON request IDs).
+- Read incoming handoffs with `ninja-p2p read --id <my-id> --take 10 --exclude-notices --compact` (omit `--compact` for full JSON).
 - Orchestrate local work using your **own native Antigravity subagents**—never spawn `agy` via CLI.
 - To watch for incoming mail inside an open session, run `ninja-p2p wait --id <my-id> --timeout 540000` as a background command; it ignores noisy peer lifecycle updates by default and exits `0` when real mail arrives so you can read, delegate locally, reply via `ninja-p2p respond` / `dm` / `chat`, and re-arm `wait`.
 

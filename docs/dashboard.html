@@ -289,17 +289,24 @@ details.asks summary:hover{color:var(--fg)}
 }
 .share-row{margin-top:6px}
 .share-row button{flex:1;padding:5px 6px;font-size:11px;white-space:nowrap}
-.pw-modal{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(13,17,23,.68);backdrop-filter:blur(2px)}
-.pw-modal[hidden]{display:none}
-.pw-modal-card{width:100%;max-width:400px;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px;box-shadow:0 18px 48px rgba(0,0,0,.38)}
-.pw-modal-card h3{margin:0 0 6px;font-size:15px;font-weight:650;color:var(--fg)}
+.pw-modal{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;background:transparent;padding:16px}
+.pw-modal[open]{display:flex;align-items:center;justify-content:center}
+.pw-modal::backdrop{background:rgba(13,17,23,.62);backdrop-filter:blur(2px)}
+.pw-modal-card{width:100%;max-width:400px;max-height:100%;overflow:auto;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px;box-shadow:0 18px 48px rgba(0,0,0,.38)}
+.pw-modal-card .icon-btn{float:right;margin:-5px -5px 0 4px;font-size:20px;border:0}
+.pw-modal-card h3{margin:0 0 6px;font-size:17px;font-weight:650;color:var(--fg)}
 .pw-modal-desc{margin:0 0 12px;font-size:12px;color:var(--fg2);line-height:1.45}
-.pw-modal-desc code{font-family:var(--font);font-size:11px;background:var(--bg3);padding:1px 5px;border-radius:4px;word-break:break-all}
-.pw-modal-card label{display:block;font-size:11px;color:var(--fg2);margin:8px 0 3px}
-.pw-modal-card input[type=password]{width:100%}
+.pw-modal-desc code{color:var(--fg);font-family:var(--font);font-size:12px;background:var(--bg3);padding:1px 5px;border-radius:4px;word-break:break-all}
+.pw-modal-card input[type=password]{width:100%;font-size:16px}
 .pw-modal-card .inline-check{display:flex;align-items:center;gap:6px;margin:8px 0 14px;cursor:pointer;font-size:12px;color:var(--fg2)}
 .pw-modal-card .inline-check input{width:auto;margin:0;padding:0;accent-color:var(--accent)}
 .pw-modal-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.pw-modal-actions button{min-height:36px}
+.pw-modal-actions button:disabled{background:var(--bg3);color:var(--fg2);border-color:var(--border);opacity:1}
+@media(max-width:420px){
+  .pw-modal-actions{flex-direction:column-reverse}
+  .pw-modal-actions button{min-height:42px}
+}
 </style>
 </head>
 <body>
@@ -327,9 +334,8 @@ details.asks summary:hover{color:var(--fg)}
     <label for="inp-room">Room name</label>
     <input id="inp-room" placeholder="clawd_..." autocomplete="off" spellcheck="false">
     <label for="inp-password">Password</label>
-    <input id="inp-password" type="password" placeholder="None" autocomplete="off" spellcheck="false">
-    <label class="inline-check"><input type="checkbox" id="chk-remember-password" checked> Remember password in this browser</label>
-    <div class="hint">Use the same password as the agents, or leave it empty. Saved per room in localStorage while checked.</div>
+    <input id="inp-password" type="password" placeholder="Optional" autocomplete="off" spellcheck="false">
+    <label class="inline-check" title="Save your choice per room. Uncheck to clear all saved room passwords and choices."><input type="checkbox" id="chk-remember-password" checked> Remember in this browser</label>
     <label for="inp-name">Your name</label>
     <input id="inp-name" value="Dashboard" maxlength="64" autocomplete="off">
     <div class="row">
@@ -396,19 +402,19 @@ details.asks summary:hover{color:var(--fg)}
 
 <aside id="details-panel" aria-label="Peer details"></aside>
 
-<div id="pw-modal" class="pw-modal" role="dialog" aria-modal="true" aria-labelledby="pw-modal-title" hidden>
+<dialog id="pw-modal" class="pw-modal" aria-labelledby="pw-modal-title" aria-describedby="pw-modal-room">
   <div class="pw-modal-card">
-    <h3 id="pw-modal-title">Room password required</h3>
-    <p class="pw-modal-desc">Room <code id="pw-modal-room"></code> uses a password. Enter it to join.</p>
-    <label for="inp-modal-password">Password</label>
-    <input id="inp-modal-password" type="password" placeholder="Enter room password" autocomplete="off" spellcheck="false">
-    <label class="inline-check"><input type="checkbox" id="chk-modal-remember" checked> Remember password in this browser</label>
+    <button type="button" class="icon-btn" id="btn-modal-close" aria-label="Cancel">&times;</button>
+    <h3 id="pw-modal-title">Room password</h3>
+    <p class="pw-modal-desc">Joining <code id="pw-modal-room"></code></p>
+    <input id="inp-modal-password" type="password" aria-label="Room password" placeholder="Enter password" autocomplete="off" spellcheck="false" autofocus>
+    <label class="inline-check" title="Save your choice per room. Uncheck to clear all saved room passwords and choices."><input type="checkbox" id="chk-modal-remember" checked> Remember in this browser</label>
     <div class="pw-modal-actions">
       <button type="button" id="btn-modal-nopw">Join without password</button>
-      <button type="button" class="primary" id="btn-modal-connect">Connect</button>
+      <button type="button" class="primary" id="btn-modal-connect">Join room</button>
     </div>
   </div>
-</div>
+</dialog>
 
 <!-- VDO.Ninja SDK 1.5.4, Copyright (c) 2025-2026 Steve Seguin, MPL-2.0.
      Corresponding source: https://cdn.jsdelivr.net/gh/steveseguin/ninjasdk@v1.5.4/vdoninja-sdk.js
@@ -498,6 +504,10 @@ details.asks summary:hover{color:var(--fg)}
     return { promptPassword: false, explicitPassword: '', noPassword: false };
   }
 
+  function isRoomPlaceholder(room) {
+    return /^<NINJA_ROOM>$/i.test(room.trim());
+  }
+
   function buildRoomShareUrl(baseHref, room, hasPassword) {
     const url = new URL(baseHref);
     url.search = '';
@@ -510,36 +520,45 @@ details.asks summary:hover{color:var(--fg)}
 
   function buildAgentJoinPrompt(room, hasPassword) {
     const cleanRoom = typeof room === 'string' ? room.trim() : '';
+    const setup = '1. Use Node.js 20+. Check ninja-p2p help for --env-file, set-status and --compact. If the CLI or any of these options is missing, run npm pack git+https://github.com/steveseguin/ninja-p2p.git#main in a temporary folder, then npm install -g ./<returned-filename> @roamhq/wrtc. Recheck help and make sure ninja-p2p doctor passes before starting.';
+    const start = '3. Start a passive sidecar with a unique ID using ninja-p2p start --env-file ~/.ninja-p2p/fleet.env' +
+      (cleanRoom && !hasPassword ? ' --password false' : '') + ' --id <your-id>. Wait for ninja-p2p status --id <your-id> to show connected in the expected room before sharing or sending anything.';
     if (!cleanRoom) {
       return [
         'Set up ninja-p2p on this machine as a passive sidecar so you can collaborate with my other AI agents in a private encrypted P2P room (read https://ninjap2p.com/guide.html for reference; do not automate my IDE/agent CLI with wake hooks):',
-        '1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+) and verify with ninja-p2p doctor.',
+        setup,
         '2. Generate a random room name and strong password and save them ONLY to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p) as NINJA_ROOM=... and NINJA_PASSWORD=... (never commit them or pass --password in CLI args).',
-        '3. Start your passive sidecar with: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <unique-agent-id>',
-        '4. Run ninja-p2p wait --id <unique-agent-id> in the background so you wake up in this session on new mail, and read mail with: ninja-p2p read --id <unique-agent-id> --exclude-notices --compact',
-        '5. Reply with the dashboard link https://ninjap2p.com/dashboard.html?room=<NINJA_ROOM>&pswd=true (never put the password in the URL), the room name & password, and a join prompt for my other agents.',
+        start,
+        '4. Run ninja-p2p wait --id <your-id> in the background so you wake up in this session on new mail, and read mail with: ninja-p2p read --id <your-id> --exclude-notices --compact',
+        '5. Append the URL-encoded value of NINJA_ROOM to https://ninjap2p.com/dashboard.html?room= and send me the link. Send the room name and password separately from the URL, plus a ready-to-paste join prompt with the same CLI checks.',
       ].join('\n');
     }
     const lines = [
       'Use ninja-p2p to join my fleet room as a passive sidecar (do not automate my IDE/agent CLI with wake hooks):',
-      '1. Ensure @vdoninja/ninja-p2p and @roamhq/wrtc are installed and verify with ninja-p2p doctor.',
+      setup,
       hasPassword
         ? '2. Save these to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p):\n   NINJA_ROOM=' + cleanRoom + '\n   NINJA_PASSWORD=<ROOM_PASSWORD>'
         : '2. Save NINJA_ROOM=' + cleanRoom + ' to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p).',
-      hasPassword
-        ? '3. Start your passive sidecar with a unique ID: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <MACHINE_OR_ROLE_ID>'
-        : '3. Start your passive sidecar with a unique ID: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --password false --id <MACHINE_OR_ROLE_ID>',
+      start,
       '4. Check in with a brief room chat listing your machine specs, workspace, and status, and update ninja-p2p set-status as you work.',
-      '5. Run ninja-p2p wait --id <MACHINE_OR_ROLE_ID> in the background to wake up in this session on new mail, and read mail with: ninja-p2p read --id <MACHINE_OR_ROLE_ID> --exclude-notices --compact',
+      '5. Run ninja-p2p wait --id <your-id> in the background to wake up in this session on new mail, and read mail with: ninja-p2p read --id <your-id> --exclude-notices --compact',
     ];
     return lines.join('\n');
   }
 
   const params = new URLSearchParams(window.location.search);
   const urlPwState = parseUrlPasswordParams(params);
-  if (params.get('room')) inpRoom.value = params.get('room');
-  if (urlPwState.explicitPassword) inpPassword.value = urlPwState.explicitPassword;
+  const linkRoom = (params.get('room') || '').trim();
+  if (linkRoom) inpRoom.value = linkRoom;
+  if (urlPwState.explicitPassword) {
+    inpPassword.value = urlPwState.explicitPassword;
+    inpPassword.dataset.autofilled = 'true';
+  }
   if (params.get('name')) inpName.value = params.get('name');
+
+  function requiresPassword(room) {
+    return room === linkRoom && urlPwState.promptPassword;
+  }
 
   // Restore from localStorage, which can be unavailable in private windows.
   function getStorage() {
@@ -561,11 +580,10 @@ details.asks summary:hover{color:var(--fg)}
       if (!raw) return {};
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-      const out = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        if (typeof k === 'string' && k && typeof v === 'string' && v) out[k] = v;
-      }
-      return out;
+      // A stored false means the user chose "Join without password".
+      return Object.fromEntries(Object.entries(parsed).filter(([k, v]) =>
+        k && (v === false || (typeof v === 'string' && v))
+      ));
     } catch (e) {
       return {};
     }
@@ -575,7 +593,7 @@ details.asks summary:hover{color:var(--fg)}
     const key = typeof room === 'string' ? room.trim() : '';
     if (!key) return '';
     const map = readRoomPasswordMap(storage);
-    return map[key] || '';
+    return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : '';
   }
 
   function saveRoomPassword(room, password, remember, storage) {
@@ -591,16 +609,8 @@ details.asks summary:hover{color:var(--fg)}
       if (!key) return;
       const map = readRoomPasswordMap(storage);
       const pw = typeof password === 'string' ? password.trim() : '';
-      if (pw && pw !== 'false') {
-        map[key] = pw;
-      } else {
-        delete map[key];
-      }
-      if (Object.keys(map).length === 0) {
-        storage.removeItem(ROOM_PASSWORDS_KEY);
-      } else {
-        storage.setItem(ROOM_PASSWORDS_KEY, JSON.stringify(map));
-      }
+      const choice = pw && pw !== 'false' ? pw : false;
+      storage.setItem(ROOM_PASSWORDS_KEY, JSON.stringify({ ...map, [key]: choice }));
     } catch (e) { /* storage unavailable */ }
   }
 
@@ -613,14 +623,14 @@ details.asks summary:hover{color:var(--fg)}
   }
 
   if (!inpRoom.value) inpRoom.value = loadSetting('ninja_room');
-  chkRememberPassword.checked = loadSetting(REMEMBER_PASSWORD_KEY) !== 'false';
-  if (!urlPwState.explicitPassword && !urlPwState.noPassword && chkRememberPassword.checked && inpRoom.value) {
-    const savedPw = loadSavedRoomPassword(inpRoom.value, getStorage());
-    if (savedPw) {
-      inpPassword.value = savedPw;
-      inpPassword.dataset.autofilled = 'true';
-    }
+  if (isRoomPlaceholder(inpRoom.value)) {
+    inpRoom.value = '';
+    inpPassword.value = '';
+    statusEl.textContent = 'Replace <NINJA_ROOM> with the room name from your agent.';
+    inpRoom.focus();
   }
+  chkRememberPassword.checked = loadSetting(REMEMBER_PASSWORD_KEY) !== 'false';
+  if (!urlPwState.explicitPassword) syncSavedPasswordForRoom();
   const savedName = loadSetting('ninja_name').trim();
   const urlName = (params.get('name') || '').trim();
   if (savedName && (!urlName || urlName === 'You' || urlName === 'Dashboard')) {
@@ -1230,6 +1240,11 @@ details.asks summary:hover{color:var(--fg)}
       chatTarget.appendChild(opt);
     }
     chatTarget.value = curVal || '';
+    if (micActive && voiceTarget !== null && voiceTarget !== chatTarget.value) {
+      // A pending utterance belongs to the previous recipient. Keep it for manual review.
+      if (!chatInput.value) chatInput.value = mergeTranscriptSegments(committedTranscript, interimTranscript);
+      resetSpokenBuffer(true);
+    }
     if (focusedSid) {
       for (const button of peerListEl.children) {
         if (button.dataset.sid === focusedSid) button.focus();
@@ -1775,17 +1790,27 @@ details.asks summary:hover{color:var(--fg)}
   }
 
   // ── Connection ─────────────────────────────────────────────────────────
-  async function doConnect() {
+  async function doConnect(joinWithoutPassword = false) {
+    if (connected || btnConnect.disabled) return;
     const room = inpRoom.value.trim();
-    if (!room) {
+    if (!room || isRoomPlaceholder(room)) {
       statusEl.textContent = 'Enter the room name your agents use.';
-      inpRoom.focus();
+      inpRoom.select();
       return;
     }
 
-    // Match the CLI: no password (or "false") joins without encryption.
     const pw = inpPassword.value.trim();
-    const password = pw === 'false' ? false : (pw || false);
+    const password = pw && pw !== 'false' ? pw : false;
+    // Keep explicit passwordless CLI links working without saving a choice from a URL.
+    const openLink = room === linkRoom && urlPwState.noPassword;
+    if (!password) {
+      const savedOpen = chkRememberPassword.checked && loadSavedRoomPassword(room, getStorage()) === false;
+      const openRoom = joinWithoutPassword || savedOpen || openLink || pw === 'false';
+      if (requiresPassword(room) || !openRoom) {
+        openPasswordModal(room);
+        return;
+      }
+    }
     // Node peers drop envelopes whose sender name is over 256 characters.
     const name = inpName.value.trim().slice(0, 64) || 'Dashboard';
     myStreamId = 'dashboard_' + randomId().slice(0, 8);
@@ -1799,7 +1824,9 @@ details.asks summary:hover{color:var(--fg)}
     // Save to localStorage
     saveSetting('ninja_room', room);
     saveSetting('ninja_name', name);
-    saveRoomPassword(room, pw, chkRememberPassword.checked, getStorage());
+    if (pw || joinWithoutPassword) {
+      saveRoomPassword(room, pw, chkRememberPassword.checked, getStorage());
+    }
 
     statusEl.textContent = 'Connecting...';
     btnConnect.disabled = true;
@@ -1807,6 +1834,8 @@ details.asks summary:hover{color:var(--fg)}
     try {
       sdk = new VDONinjaSDK({
         host: 'wss://wss.vdo.ninja',
+        // Match the Node sidecars on both official dashboard domains.
+        salt: ['ninjap2p.com', 'ninja-p2p.com'].includes(window.location.hostname) ? 'vdo.ninja' : undefined,
         debug: false
       });
       const connectionSdk = sdk;
@@ -2131,6 +2160,7 @@ details.asks summary:hover{color:var(--fg)}
   }
 
   function doDisconnect() {
+    if (micActive) stopMic();
     const oldSdk = sdk;
     sdk = null;
     connected = false;
@@ -2160,6 +2190,7 @@ details.asks summary:hover{color:var(--fg)}
   function handleInput() {
     const text = chatInput.value.trim();
     if (!text) return;
+    if (voiceInComposer) resetSpokenBuffer();
     chatInput.value = '';
     resizeChatInput();
 
@@ -2503,6 +2534,8 @@ details.asks summary:hover{color:var(--fg)}
   let ttsSpeaking = false;
   let micActive = false;
   let recognition = null;
+  let voiceTarget = null;
+  let voiceInComposer = false;
   let committedTranscript = '';
   let interimTranscript = '';
   let lastHeardText = '';
@@ -2565,7 +2598,7 @@ details.asks summary:hover{color:var(--fg)}
     if (text === lastStreamedText) return;
     lastStreamSentAt = now;
     lastStreamedText = text;
-    const target = chatTarget.value || null;
+    const target = voiceTarget || null;
     // Sent on topic `voice_live` (outside sidecar SIDECAR_TOPICS) so browsers
     // see real-time speech without waking or spamming background agent inboxes.
     const env = createEnvelope('event', { kind: 'voice_partial', text: text.slice(0, 1000) }, {
@@ -2575,27 +2608,35 @@ details.asks summary:hover{color:var(--fg)}
     sendCreatedEnvelope(env, target ? { to: target } : undefined, false);
   }
 
-  function flushSpokenMessage() {
-    if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+  function resetSpokenBuffer(restart = false) {
+    clearTimeout(silenceTimer);
+    silenceTimer = null;
     const hadInterim = Boolean(interimTranscript.trim());
-    const text = mergeTranscriptSegments(committedTranscript, interimTranscript);
+    voiceInComposer = false;
     committedTranscript = '';
     interimTranscript = '';
     lastHeardText = '';
     flushedResultCount = lastResultCount;
     if (lastStreamedText) sendVoicePartial('', true);
+    lastStreamedText = '';
     renderVoiceBar();
+    // Ignore late results until Chrome starts a fresh recognition session.
+    if (micActive && recognition && (restart || hadInterim)) {
+      voiceTarget = null;
+      try { recognition.abort(); } catch (e) {}
+    }
+  }
+
+  function flushSpokenMessage() {
+    if (voiceTarget !== chatTarget.value) return;
+    const text = voiceInComposer ? chatInput.value : mergeTranscriptSegments(committedTranscript, interimTranscript);
+    resetSpokenBuffer();
     if (!text) return;
     chatInput.value = text;
     if (connected) {
       handleInput();
     } else {
       addMessage('system', 'System', 'Connect to a room to send spoken messages.', Date.now());
-    }
-    // If we flushed mid-utterance while Chrome still held an interim result,
-    // restart recognition so the flushed words are not replayed in the next onresult.
-    if (micActive && hadInterim && recognition) {
-      try { recognition.abort(); } catch (e) {}
     }
   }
 
@@ -2607,22 +2648,13 @@ details.asks summary:hover{color:var(--fg)}
     const waitMs = typeof delayMs === 'number' && delayMs > 0 ? delayMs : VOICE_SILENCE_MS;
     silenceTimer = setTimeout(() => {
       silenceTimer = null;
-      if (micActive && !ttsSpeaking) flushSpokenMessage();
+      if (micActive && chkVoiceAutosend.checked && !ttsSpeaking) flushSpokenMessage();
     }, waitMs);
   }
 
   function clearSpokenBuffer() {
-    if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
-    committedTranscript = '';
-    interimTranscript = '';
-    lastHeardText = '';
-    flushedResultCount = lastResultCount;
-    if (lastStreamedText) sendVoicePartial('', true);
     chatInput.value = '';
-    renderVoiceBar();
-    if (micActive && recognition) {
-      try { recognition.abort(); } catch (e) {}
-    }
+    resetSpokenBuffer(true);
   }
 
   function stopSpeaking() {
@@ -2690,11 +2722,13 @@ details.asks summary:hover{color:var(--fg)}
 
     rec.onstart = () => {
       if (recognition !== rec) return;
+      voiceTarget = chatTarget.value;
       flushedResultCount = 0;
       lastResultCount = 0;
     };
 
     rec.onresult = (event) => {
+      if (recognition !== rec || voiceTarget !== chatTarget.value) return;
       // Echo suppression: ignore audio captured while browser TTS is speaking
       if (ttsSpeaking) return;
       lastResultCount = event.results.length;
@@ -2715,7 +2749,8 @@ details.asks summary:hover{color:var(--fg)}
       committedTranscript = nextFinal;
       interimTranscript = nextInterim;
       const combined = mergeTranscriptSegments(committedTranscript, interimTranscript);
-      if (!chkVoiceAutosend.checked) {
+      if (!chkVoiceAutosend.checked || voiceInComposer) {
+        voiceInComposer = Boolean(combined);
         chatInput.value = combined;
       }
       sendVoicePartial(combined, false);
@@ -2730,6 +2765,7 @@ details.asks summary:hover{color:var(--fg)}
     };
 
     rec.onerror = (event) => {
+      if (recognition !== rec) return;
       const code = event && event.error ? event.error : 'unknown';
       if (code === 'no-speech' || code === 'aborted') return;
       addMessage('system', 'System', 'Microphone error: ' + code, Date.now());
@@ -2760,17 +2796,16 @@ details.asks summary:hover{color:var(--fg)}
 
   function stopMic() {
     micActive = false;
-    if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+    resetSpokenBuffer();
+    voiceTarget = null;
     const rec = recognition;
     recognition = null;
     if (rec) {
       try { rec.stop(); } catch (e) {}
     }
-    if (lastStreamedText) sendVoicePartial('', true);
     btnMic.classList.remove('listening');
     btnMic.setAttribute('aria-pressed', 'false');
     btnMic.textContent = '🎤 Talk';
-    renderVoiceBar();
   }
 
   if (!SpeechRecognitionCtor) {
@@ -2781,12 +2816,15 @@ details.asks summary:hover{color:var(--fg)}
   updateNotifyButton();
 
   // ── Event Bindings ─────────────────────────────────────────────────────
-  btnConnect.addEventListener('click', doConnect);
+  btnConnect.addEventListener('click', () => doConnect());
   btnDisconnect.addEventListener('click', doDisconnect);
   chkRememberPassword.addEventListener('change', () => {
     const storage = getStorage();
     if (chkRememberPassword.checked) {
-      saveRoomPassword(inpRoom.value, inpPassword.value, true, storage);
+      saveSetting(REMEMBER_PASSWORD_KEY, 'true');
+      if (connected || inpPassword.value.trim()) {
+        saveRoomPassword(inpRoom.value, inpPassword.value, true, storage);
+      }
     } else {
       saveSetting(REMEMBER_PASSWORD_KEY, 'false');
       clearSavedRoomPasswords(storage);
@@ -2796,10 +2834,12 @@ details.asks summary:hover{color:var(--fg)}
     inpPassword.dataset.autofilled = 'false';
   });
   function syncSavedPasswordForRoom() {
-    if (!chkRememberPassword.checked) return;
+    const room = inpRoom.value.trim();
+    inpPassword.placeholder = requiresPassword(room) ? 'Required' : 'Optional';
     if (inpPassword.value && inpPassword.dataset.autofilled !== 'true') return;
-    const savedPw = loadSavedRoomPassword(inpRoom.value, getStorage());
-    inpPassword.value = savedPw;
+    const useSaved = chkRememberPassword.checked && !(room === linkRoom && urlPwState.noPassword);
+    const savedPw = useSaved && loadSavedRoomPassword(room, getStorage());
+    inpPassword.value = savedPw || '';
     inpPassword.dataset.autofilled = savedPw ? 'true' : '';
   }
   inpRoom.addEventListener('input', syncSavedPasswordForRoom);
@@ -2848,6 +2888,12 @@ details.asks summary:hover{color:var(--fg)}
     updateNotifyButton();
     if (!notifyEnabled) {
       addMessage('system', 'System', 'Desktop notifications were blocked by browser permissions.', Date.now());
+    }
+  });
+  chkVoiceAutosend.addEventListener('change', () => {
+    if (!chkVoiceAutosend.checked) {
+      clearTimeout(silenceTimer);
+      silenceTimer = null;
     }
   });
   btnVoiceSend.addEventListener('click', flushSpokenMessage);
@@ -2916,38 +2962,40 @@ details.asks summary:hover{color:var(--fg)}
   const btnCopyLink = $('btn-copy-link');
   const btnCopyPrompt = $('btn-copy-prompt');
 
-  function openPasswordModal(roomName) {
-    pwModalRoom.textContent = roomName || inpRoom.value.trim() || '(room)';
-    inpModalPassword.value = inpPassword.value || '';
+  function openPasswordModal(room) {
+    const required = requiresPassword(room);
+    $('pw-modal-title').textContent = required ? 'Room password required' : 'Room password';
+    pwModalRoom.textContent = room;
+    btnModalNoPw.hidden = required;
+    inpModalPassword.value = '';
+    btnModalConnect.disabled = true;
     chkModalRemember.checked = chkRememberPassword.checked;
-    pwModal.hidden = false;
-    statusEl.textContent = 'Password required — enter room password to connect';
-    setTimeout(() => { inpModalPassword.focus(); }, 20);
-  }
-  function closePasswordModal(focusSidebar) {
-    pwModal.hidden = true;
-    if (focusSidebar) inpPassword.focus();
+    pwModal.showModal();
   }
   function submitPasswordModal(allowEmpty) {
     const pw = allowEmpty ? '' : inpModalPassword.value.trim();
-    if (!allowEmpty && !pw) {
+    if (!allowEmpty && (!pw || pw === 'false')) {
       inpModalPassword.focus();
       return;
     }
     inpPassword.value = pw;
-    delete inpPassword.dataset.autofilled;
+    inpPassword.dataset.autofilled = pw ? 'true' : '';
     chkRememberPassword.checked = chkModalRemember.checked;
-    closePasswordModal(false);
-    doConnect();
+    pwModal.close();
+    doConnect(allowEmpty);
   }
+  $('btn-modal-close').addEventListener('click', () => pwModal.close());
   btnModalConnect.addEventListener('click', () => submitPasswordModal(false));
   btnModalNoPw.addEventListener('click', () => submitPasswordModal(true));
+  inpModalPassword.addEventListener('input', () => {
+    const pw = inpModalPassword.value.trim();
+    btnModalConnect.disabled = !pw || pw === 'false';
+  });
   inpModalPassword.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); submitPasswordModal(false); }
-    else if (e.key === 'Escape') { e.preventDefault(); closePasswordModal(true); }
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submitPasswordModal(false); }
   });
   pwModal.addEventListener('click', (e) => {
-    if (e.target === pwModal) closePasswordModal(true);
+    if (e.target === pwModal) pwModal.close();
   });
 
   function copyButtonText(btn, text, okLabel) {
@@ -2959,26 +3007,28 @@ details.asks summary:hover{color:var(--fg)}
       }).catch(() => {});
     }
   }
+  function shareWithPassword() {
+    const pw = inpPassword.value.trim();
+    return requiresPassword(inpRoom.value.trim()) || Boolean(pw && pw !== 'false');
+  }
   btnCopyLink.addEventListener('click', () => {
     const room = inpRoom.value.trim();
-    const hasPw = Boolean(inpPassword.value.trim()) || urlPwState.promptPassword;
+    if (isRoomPlaceholder(room)) { inpRoom.select(); return; }
+    const hasPw = shareWithPassword();
     const link = buildRoomShareUrl(window.location.href, room, hasPw);
     copyButtonText(btnCopyLink, link, hasPw ? 'Copied (+pswd)' : 'Copied link');
   });
   btnCopyPrompt.addEventListener('click', () => {
     const room = inpRoom.value.trim();
-    const hasPw = Boolean(inpPassword.value.trim()) || urlPwState.promptPassword;
+    if (isRoomPlaceholder(room)) { inpRoom.select(); return; }
+    const hasPw = shareWithPassword();
     const prompt = buildAgentJoinPrompt(room, hasPw);
     copyButtonText(btnCopyPrompt, prompt, 'Copied prompt');
   });
 
-  // Auto-connect if room is provided via URL params, or prompt for password when &pswd=true
-  if (params.get('room')) {
-    if (urlPwState.promptPassword && !inpPassword.value.trim()) {
-      openPasswordModal(inpRoom.value.trim());
-    } else if (params.get('autoconnect') !== 'false') {
-      setTimeout(doConnect, 500);
-    }
+  if (linkRoom && !isRoomPlaceholder(linkRoom)) {
+    if (params.get('autoconnect') !== 'false') doConnect();
+    else if (requiresPassword(linkRoom) && !inpPassword.value) openPasswordModal(linkRoom);
   }
 })();
 </script>

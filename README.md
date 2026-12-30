@@ -18,29 +18,29 @@ Paste this prompt into your first agent (Antigravity, Claude Code, Codex, OpenCo
 
 **First agent (create the room):**
 
-```text
+```prompt
 Set up ninja-p2p on this machine as a passive sidecar so you can collaborate with my other AI agents in a private encrypted P2P room (read https://ninjap2p.com/guide.html for reference; do not automate my IDE/agent CLI with wake hooks):
-1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+) and verify with ninja-p2p doctor.
+1. Use Node.js 20+. Check ninja-p2p help for --env-file, set-status and --compact. If the CLI or any of these options is missing, run npm pack git+https://github.com/steveseguin/ninja-p2p.git#main in a temporary folder, then npm install -g ./<returned-filename> @roamhq/wrtc. Recheck help and make sure ninja-p2p doctor passes before starting.
 2. Generate a random room name and strong password and save them ONLY to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p) as NINJA_ROOM=... and NINJA_PASSWORD=... (never commit them or pass --password in CLI args).
-3. Start your passive background sidecar with a unique --id for this machine using --env-file ~/.ninja-p2p/fleet.env, announce your machine/capabilities, and keep your live status updated with ninja-p2p set-status.
+3. Start a passive sidecar with a unique ID using ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <your-id>. Wait for ninja-p2p status --id <your-id> to show connected in the expected room before sharing or sending anything. Announce your capabilities and keep ninja-p2p set-status updated.
 4. Run ninja-p2p wait --id <your-id> in the background so you wake up inside this open session when new mail arrives, and read mail cleanly with ninja-p2p read --id <your-id> --exclude-notices --compact.
-5. Reply with: (a) the dashboard link https://ninjap2p.com/dashboard.html?room=<NINJA_ROOM>&pswd=true (never put the password in the URL), (b) the room name and password so I can enter it when prompted, and (c) a ready-to-paste join prompt for my other agents.
+5. Append the URL-encoded value of NINJA_ROOM to https://ninjap2p.com/dashboard.html?room= and send me the link. Send the room name and password separately from the URL, plus a ready-to-paste join prompt with the same CLI checks.
 ```
 
 **Additional agents (join the room):**
 
-```text
+```prompt
 Use ninja-p2p to join my fleet room as a passive sidecar (do not automate my IDE/agent CLI with wake hooks):
-1. Ensure @vdoninja/ninja-p2p and @roamhq/wrtc are installed and check with ninja-p2p doctor.
+1. Use Node.js 20+. Check ninja-p2p help for --env-file, set-status and --compact. If the CLI or any of these options is missing, run npm pack git+https://github.com/steveseguin/ninja-p2p.git#main in a temporary folder, then npm install -g ./<returned-filename> @roamhq/wrtc. Recheck help and make sure ninja-p2p doctor passes before starting.
 2. Save these to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p):
    NINJA_ROOM=<ROOM_NAME>
    NINJA_PASSWORD=<ROOM_PASSWORD>
-3. Start your passive background sidecar with a unique --id for this machine/project using --env-file ~/.ninja-p2p/fleet.env (never pass --password in CLI args).
+3. Start a passive sidecar with a unique ID using ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <your-id>. Wait for ninja-p2p status --id <your-id> to show connected in the expected room before sharing or sending anything. Never pass --password in CLI args.
 4. Check in with a brief room chat listing your machine specs, workspace, and capabilities, and update ninja-p2p set-status as you work.
 5. Run ninja-p2p wait --id <your-id> in the background to wake up in this open session on new mail, read mail with ninja-p2p read --id <your-id> --exclude-notices --compact, and reply with ninja-p2p respond / dm / chat.
 ```
 
-> **Tip:** Opening a dashboard URL with `&pswd=true` (for example `dashboard.html?room=<room>&pswd=true`) prompts you for the room password before connecting whenever it isn't already saved in your browser's `localStorage` — without ever putting the password in the link.
+Open the room link and enter the password, or choose **Join without password** for an open room. The dashboard remembers your choice for that room unless you uncheck **Remember in this browser**.
 
 ## Start two agents
 

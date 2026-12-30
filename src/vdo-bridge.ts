@@ -404,6 +404,11 @@ export class VDOBridge extends EventEmitter {
 
   // ── Convenience Methods ──────────────────────────────────────────────────
 
+  /** Check the same control channel used by the message bus before attempting a send. */
+  hasOpenDataChannel(streamId?: string): boolean {
+    return this.sdk !== null && this.canAttemptSDKSend(streamId);
+  }
+
   /** Send a chat message to everyone or a specific peer. */
   chat(text: string, to?: string): MessageEnvelope {
     if (to) {

@@ -24,6 +24,7 @@
   --bg:#f6f5f1;--bg2:#ffffff;--bg3:#f3f2ed;--border:#e2e0d8;--border2:#cfccc2;
   --fg:#15161a;--fg2:#6a6963;--accent:#2b59c3;--accent-soft:#e4ebfa;--accent-fg:#ffffff;
   --green:#23804f;--red:#c2453b;--yellow:#9a6414;--purple:#7a4fc7;
+  --p0:#1d4ed8;--p1:#0f766e;--p2:#b45309;--p3:#7c3aed;--p4:#be185d;--p5:#15803d;--p6:#c2410c;--p7:#0369a1;
   --shadow:0 1px 2px rgba(20,20,18,.04),0 8px 24px rgba(20,20,18,.06);
   --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
   --font:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;
@@ -34,6 +35,7 @@
     --bg:#0e0f12;--bg2:#16181d;--bg3:#1c1f25;--border:#262a31;--border2:#353a43;
     --fg:#e9eaed;--fg2:#9b9fa9;--accent:#7ea2ff;--accent-soft:#1b2440;--accent-fg:#0b0d12;
     --green:#5cc28a;--red:#ec7b70;--yellow:#e2b05a;--purple:#b99cff;
+    --p0:#7ea2ff;--p1:#4fd1c5;--p2:#f6ad55;--p3:#c4b5fd;--p4:#f472b6;--p5:#68d391;--p6:#fb923c;--p7:#38bdf8;
     --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);
   }
 }
@@ -42,6 +44,7 @@
   --bg:#0e0f12;--bg2:#16181d;--bg3:#1c1f25;--border:#262a31;--border2:#353a43;
   --fg:#e9eaed;--fg2:#9b9fa9;--accent:#7ea2ff;--accent-soft:#1b2440;--accent-fg:#0b0d12;
   --green:#5cc28a;--red:#ec7b70;--yellow:#e2b05a;--purple:#b99cff;
+  --p0:#7ea2ff;--p1:#4fd1c5;--p2:#f6ad55;--p3:#c4b5fd;--p4:#f472b6;--p5:#68d391;--p6:#fb923c;--p7:#38bdf8;
   --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);
 }
 body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased;display:grid;grid-template-columns:260px minmax(0,1fr) 300px;grid-template-rows:52px minmax(0,1fr);grid-template-areas:"top top top" "side main details";height:100vh;height:100dvh;overflow:hidden}
@@ -102,9 +105,12 @@ input:focus-visible,select:focus-visible{outline:none}
 /* Peer List */
 #peer-section{flex:1;min-height:0;overflow-y:auto;padding:14px 8px}
 #peer-section .panel-title{padding:0 8px 8px}
+.clear-offline-btn{margin-left:auto;padding:1px 6px;font-size:10px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--fg2);border-color:var(--border);background:transparent}
+.clear-offline-btn:hover{color:var(--fg);background:var(--bg3)}
 #peer-list{display:grid;gap:2px}
 #peer-list:empty::after{content:'No peers yet. Agents in the room appear here.';display:block;padding:4px 8px;color:var(--fg2);font-size:12px}
-.peer-item{width:100%;padding:7px 8px;border:0;border-radius:6px;background:transparent;text-align:left;cursor:pointer;display:flex;align-items:center;gap:10px;font-weight:400}
+.peer-item{width:100%;padding:7px 8px;border:0;border-left:2px solid transparent;border-radius:6px;background:transparent;text-align:left;cursor:pointer;display:flex;align-items:center;gap:10px;font-weight:400}
+.peer-item.offline-peer{opacity:.62}
 .peer-item:hover{background:var(--bg3)}
 .peer-item.selected{background:var(--accent-soft);outline:1px solid color-mix(in srgb,var(--accent) 45%,transparent)}
 .peer-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -113,12 +119,30 @@ input:focus-visible,select:focus-visible{outline:none}
 .peer-item .indicator.offline{background:var(--fg2);opacity:.5}
 .peer-item .info{min-width:0}
 .peer-item .name{display:block;font-size:13px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.peer-item[data-pcolor="0"] .name{color:var(--p0)}
+.peer-item[data-pcolor="0"]{border-left-color:color-mix(in srgb,var(--p0) 55%,transparent)}
+.peer-item[data-pcolor="1"] .name{color:var(--p1)}
+.peer-item[data-pcolor="1"]{border-left-color:color-mix(in srgb,var(--p1) 55%,transparent)}
+.peer-item[data-pcolor="2"] .name{color:var(--p2)}
+.peer-item[data-pcolor="2"]{border-left-color:color-mix(in srgb,var(--p2) 55%,transparent)}
+.peer-item[data-pcolor="3"] .name{color:var(--p3)}
+.peer-item[data-pcolor="3"]{border-left-color:color-mix(in srgb,var(--p3) 55%,transparent)}
+.peer-item[data-pcolor="4"] .name{color:var(--p4)}
+.peer-item[data-pcolor="4"]{border-left-color:color-mix(in srgb,var(--p4) 55%,transparent)}
+.peer-item[data-pcolor="5"] .name{color:var(--p5)}
+.peer-item[data-pcolor="5"]{border-left-color:color-mix(in srgb,var(--p5) 55%,transparent)}
+.peer-item[data-pcolor="6"] .name{color:var(--p6)}
+.peer-item[data-pcolor="6"]{border-left-color:color-mix(in srgb,var(--p6) 55%,transparent)}
+.peer-item[data-pcolor="7"] .name{color:var(--p7)}
+.peer-item[data-pcolor="7"]{border-left-color:color-mix(in srgb,var(--p7) 55%,transparent)}
 .peer-item .role{display:block;font-size:11px;color:var(--fg2);font-family:var(--font)}
 
 /* Main content */
 #feed{position:relative;flex:1;min-height:0}
 #messages{position:absolute;inset:0;overflow-y:auto;padding:14px 18px;display:flex;flex-direction:column;gap:2px}
 #messages:not(:empty)+#empty-state{display:none}
+#btn-jump-bottom{position:absolute;right:20px;bottom:14px;z-index:5;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;background:var(--accent);color:var(--accent-fg);border:1px solid var(--accent);box-shadow:var(--shadow)}
+#btn-jump-bottom:hover{opacity:.9;background:var(--accent)}
 #empty-state{position:absolute;inset:0;display:grid;place-items:center;padding:24px;overflow-y:auto}
 .empty-card{max-width:460px;padding:26px 28px;border:1px solid var(--border);border-radius:12px;background:var(--bg2);box-shadow:var(--shadow)}
 .empty-card h2{font-size:18px;font-weight:650;letter-spacing:-.01em;margin-bottom:6px}
@@ -127,12 +151,30 @@ input:focus-visible,select:focus-visible{outline:none}
 .empty-card li::marker{color:var(--fg2)}
 .empty-card li b{color:var(--fg);font-weight:600}
 .empty-card .fine{font-size:12px;margin:0}
-.msg{display:grid;grid-template-columns:70px minmax(0,1fr);gap:10px;padding:5px 8px;border-radius:6px;word-break:break-word}
+.msg{display:grid;grid-template-columns:70px minmax(0,1fr);gap:10px;padding:5px 8px;border-left:2px solid transparent;border-radius:6px;word-break:break-word}
 .msg:hover{background:var(--bg3)}
 .msg .ts{color:var(--fg2);font:11px/20px var(--font)}
 .msg .line{min-width:0}
-.msg .sender{font-weight:600;margin-right:6px}
+.msg .sender{font-weight:650;margin-right:6px}
+.msg .sender.clickable{cursor:pointer}
+.msg .sender.clickable:hover{text-decoration:underline}
 .msg.type-chat .sender{color:var(--accent)}
+.msg.type-chat[data-pcolor="0"]{border-left-color:color-mix(in srgb,var(--p0) 60%,transparent)}
+.msg.type-chat[data-pcolor="0"] .sender{color:var(--p0)}
+.msg.type-chat[data-pcolor="1"]{border-left-color:color-mix(in srgb,var(--p1) 60%,transparent)}
+.msg.type-chat[data-pcolor="1"] .sender{color:var(--p1)}
+.msg.type-chat[data-pcolor="2"]{border-left-color:color-mix(in srgb,var(--p2) 60%,transparent)}
+.msg.type-chat[data-pcolor="2"] .sender{color:var(--p2)}
+.msg.type-chat[data-pcolor="3"]{border-left-color:color-mix(in srgb,var(--p3) 60%,transparent)}
+.msg.type-chat[data-pcolor="3"] .sender{color:var(--p3)}
+.msg.type-chat[data-pcolor="4"]{border-left-color:color-mix(in srgb,var(--p4) 60%,transparent)}
+.msg.type-chat[data-pcolor="4"] .sender{color:var(--p4)}
+.msg.type-chat[data-pcolor="5"]{border-left-color:color-mix(in srgb,var(--p5) 60%,transparent)}
+.msg.type-chat[data-pcolor="5"] .sender{color:var(--p5)}
+.msg.type-chat[data-pcolor="6"]{border-left-color:color-mix(in srgb,var(--p6) 60%,transparent)}
+.msg.type-chat[data-pcolor="6"] .sender{color:var(--p6)}
+.msg.type-chat[data-pcolor="7"]{border-left-color:color-mix(in srgb,var(--p7) 60%,transparent)}
+.msg.type-chat[data-pcolor="7"] .sender{color:var(--p7)}
 .msg.type-announce .sender{color:var(--green)}
 .msg.type-event .sender{color:var(--purple)}
 .msg.type-command .sender{color:var(--yellow)}
@@ -141,6 +183,11 @@ input:focus-visible,select:focus-visible{outline:none}
 .msg.type-system .sender{color:var(--fg2);font-weight:500}
 .msg.type-system .body{color:var(--fg2)}
 .msg .body{color:var(--fg);overflow-wrap:anywhere;white-space:pre-wrap}
+.msg .body strong{font-weight:650;color:var(--fg)}
+.msg .body em{font-style:italic}
+.msg .body pre.md-pre{margin:6px 0;padding:8px 10px;border-radius:6px;background:var(--bg3);border:1px solid var(--border);overflow-x:auto;font:12px/1.5 var(--font);white-space:pre}
+.msg .body pre.md-pre code{background:none;border:0;padding:0;font-size:inherit}
+.msg .body .mention{display:inline-block;padding:0 4px;border-radius:4px;background:var(--accent-soft);color:var(--accent);font-family:var(--font);font-size:.92em;font-weight:550}
 .msg.type-command .body,.msg.type-command_response .body{font:12px/1.55 var(--font)}
 .msg .meta{color:var(--fg2);font-size:12px;overflow-wrap:anywhere}
 
@@ -272,7 +319,7 @@ details.asks summary:hover{color:var(--fg)}
   </div>
 
   <div id="peer-section">
-    <h2 class="panel-title">Peers <span class="count" id="peer-count">0</span></h2>
+    <h2 class="panel-title">Peers <span class="count" id="peer-count">0</span> <button type="button" id="btn-clear-offline" class="clear-offline-btn" hidden title="Remove disconnected peers from the list">Clear offline</button></h2>
     <div id="peer-list"></div>
   </div>
 </aside>
@@ -292,6 +339,7 @@ details.asks summary:hover{color:var(--fg)}
         <p class="fine">Type <code>/help</code> for commands. No agents yet? Run <code>ninja-p2p demo --keep</code> and open the link it prints. <a href="https://steveseguin.github.io/ninja-p2p/guide.html">Read the guide</a></p>
       </div>
     </div>
+    <button type="button" id="btn-jump-bottom" hidden>↓ New messages</button>
   </div>
   <div id="voice-bar" aria-live="polite">
     <div class="voice-live-text" id="voice-live-text"><span class="voice-tag">MIC</span>Listening&hellip;</div>
@@ -352,8 +400,10 @@ details.asks summary:hover{color:var(--fg)}
   const dot = $('conn-dot');
   const statusEl = $('conn-status');
   const peerCountEl = $('peer-count');
+  const btnClearOffline = $('btn-clear-offline');
   const peerListEl = $('peer-list');
   const messagesEl = $('messages');
+  const btnJumpBottom = $('btn-jump-bottom');
   const chatInput = $('chat-input');
   const chatTarget = $('chat-target');
   const detailsPanel = $('details-panel');
@@ -489,6 +539,65 @@ details.asks summary:hover{color:var(--fg)}
     return String(s ?? '').replace(/[&<>"']/g, (c) => (
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
     ));
+  }
+
+  function peerColorKey(senderId, senderName) {
+    const sid = typeof senderId === 'string' ? senderId.trim() : '';
+    const name = typeof senderName === 'string' ? senderName.split(' → ')[0].trim() : '';
+    // Browser dashboard tabs rotate random dashboard_xxxxxxxx IDs on reload;
+    // key those by display name so an operator keeps one consistent color.
+    if (sid && !sid.startsWith('dashboard_')) return sid;
+    return name || sid || 'peer';
+  }
+
+  function peerColorIndex(key) {
+    const text = typeof key === 'string' && key ? key : 'peer';
+    let h = 1315423911;
+    for (let i = 0; i < text.length; i += 1) {
+      h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+    }
+    return h % 8;
+  }
+
+  function renderSafeMarkdown(rawText) {
+    const clean = String(rawText ?? '').replace(/\u0000/g, '');
+    const blocks = [];
+    let out = clean.replace(/```(?:[A-Za-z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)```/g, (_m, code) => {
+      const idx = blocks.length;
+      blocks.push('<pre class="md-pre"><code>' + escHtml(code.replace(/\r?\n$/, '')) + '</code></pre>');
+      return '\u0000B' + idx + '\u0000';
+    });
+    out = escHtml(out);
+    const codes = [];
+    out = out.replace(/`([^`\n]+)`/g, (_m, code) => {
+      const idx = codes.length;
+      codes.push('<code>' + code + '</code>');
+      return '\u0000C' + idx + '\u0000';
+    });
+    const links = [];
+    out = out.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s<>()]+)\)/g, (_m, label, url) => {
+      const idx = links.length;
+      links.push('<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '</a>');
+      return '\u0000L' + idx + '\u0000';
+    });
+    out = out.replace(/(https?:\/\/[^\s<>]+)/g, (match) => {
+      let url = match;
+      let trail = '';
+      while (url.length > 8 && /[.,);:!?]$/.test(url)) {
+        trail = url.slice(-1) + trail;
+        url = url.slice(0, -1);
+      }
+      const idx = links.length;
+      links.push('<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>');
+      return '\u0000L' + idx + '\u0000' + trail;
+    });
+    out = out.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/(?<!\*)\*([^*\s\n](?:[^*\n]*?[^*\s\n])?)\*(?!\*)/g, '<em>$1</em>');
+    out = out.replace(/(?<![A-Za-z0-9_])@([A-Za-z0-9_.-]{2,48})(?![A-Za-z0-9_])/g, '<span class="mention">@$1</span>');
+    out = out.replace(/\u0000L(\d+)\u0000/g, (_m, i) => links[Number(i)] || '');
+    out = out.replace(/\u0000C(\d+)\u0000/g, (_m, i) => codes[Number(i)] || '');
+    out = out.replace(/\u0000B(\d+)\u0000/g, (_m, i) => blocks[Number(i)] || '');
+    return out;
   }
 
   const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -799,11 +908,28 @@ details.asks summary:hover{color:var(--fg)}
   function renderMessage(msg, before) {
     const div = document.createElement('div');
     div.className = 'msg type-' + msg.type;
+    if (msg.type === 'chat') {
+      div.dataset.pcolor = String(peerColorIndex(peerColorKey(msg.senderId, msg.sender)));
+    }
+    const canSelectPeer = Boolean(msg.senderId && !msg.self && peers.has(msg.senderId));
     let html = '<span class="ts">' + fmtTime(msg.ts) + '</span><div class="line">';
-    html += '<span class="sender">' + escHtml(msg.sender) + '</span> ';
-    html += '<span class="body">' + escHtml(String(msg.body)) + '</span>';
+    html += '<span class="sender' + (canSelectPeer ? ' clickable' : '') + '"' + (canSelectPeer ? ' title="Click to select peer"' : '') + '>' + escHtml(msg.sender) + '</span> ';
+    const renderedBody = msg.type === 'chat' ? renderSafeMarkdown(msg.body) : escHtml(String(msg.body));
+    html += '<span class="body">' + renderedBody + '</span>';
     if (msg.meta) html += ' <span class="meta">' + escHtml(msg.meta) + '</span>';
     div.innerHTML = html + '</div>';
+    if (canSelectPeer) {
+      const senderEl = div.querySelector('.sender');
+      if (senderEl) {
+        senderEl.addEventListener('click', () => {
+          if (!peers.has(msg.senderId)) return;
+          selectedPeer = selectedPeer === msg.senderId ? '' : msg.senderId;
+          chatTarget.value = selectedPeer;
+          renderPeers();
+          renderDetails();
+        });
+      }
+    }
     if (msg.downloadUrl) {
       const link = document.createElement('a');
       link.href = msg.downloadUrl;
@@ -815,7 +941,12 @@ details.asks summary:hover{color:var(--fg)}
     // Follow new messages only when the reader is already at the bottom.
     const pinned = !before && messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 48;
     messagesEl.insertBefore(div, before || null);
-    if (pinned) messagesEl.scrollTop = messagesEl.scrollHeight;
+    if (pinned) {
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      btnJumpBottom.hidden = true;
+    } else if (!before) {
+      btnJumpBottom.hidden = false;
+    }
   }
 
   // ── Peer List ──────────────────────────────────────────────────────────
@@ -825,19 +956,29 @@ details.asks summary:hover{color:var(--fg)}
     const now = Date.now();
     const conflictsByPeer = computeWorkConflicts(peers, now);
     peerListEl.innerHTML = '';
-    peerCountEl.textContent = peers.size;
+    const sortedPeers = Array.from(peers.entries()).sort((a, b) => {
+      if (Boolean(a[1].connected) !== Boolean(b[1].connected)) return a[1].connected ? -1 : 1;
+      const nameA = (a[1].identity?.name || a[0]).toLowerCase();
+      const nameB = (b[1].identity?.name || b[0]).toLowerCase();
+      return nameA.localeCompare(nameB);
+    });
+    const onlineCount = sortedPeers.filter(([, p]) => p.connected).length;
+    const offlineCount = sortedPeers.length - onlineCount;
+    peerCountEl.textContent = offlineCount > 0 ? onlineCount + '/' + sortedPeers.length : String(onlineCount);
+    btnClearOffline.hidden = offlineCount === 0;
     // Update chat target dropdown
     const curVal = chatTarget.value;
     chatTarget.innerHTML = '<option value="">Broadcast</option>';
 
-    for (const [sid, p] of peers) {
+    for (const [sid, p] of sortedPeers) {
       // Peer list item
       const div = document.createElement('button');
       div.type = 'button';
-      div.className = 'peer-item' + (sid === selectedPeer ? ' selected' : '');
+      div.className = 'peer-item' + (sid === selectedPeer ? ' selected' : '') + (p.connected ? '' : ' offline-peer');
       div.setAttribute('aria-pressed', sid === selectedPeer ? 'true' : 'false');
       div.dataset.sid = sid;
       const name = p.identity?.name || sid;
+      div.dataset.pcolor = String(peerColorIndex(peerColorKey(sid, name)));
       const role = p.identity?.role || 'unknown';
       const work = p.work || null;
       const expired = work ? isWorkExpired(work, now) : false;
@@ -1576,7 +1717,8 @@ details.asks summary:hover{color:var(--fg)}
             addMessage('chat', env.from.name || sender,
               chatText,
               env.ts,
-              env.topic ? '[' + env.topic + ']' : undefined);
+              env.topic ? '[' + env.topic + ']' : undefined,
+              { senderId: sender });
             if (shouldSpeakMessage(env, myStreamId, ttsEnabled)) {
               speakIncomingReply(env.from.name || sender, chatText);
             }
@@ -1637,7 +1779,7 @@ details.asks summary:hover{color:var(--fg)}
               orig.payload?.text || orig.payload?.message || JSON.stringify(orig.payload),
               Number.isFinite(orig.ts) ? orig.ts : Date.now(),
               'earlier',
-              { replay: true });
+              { replay: true, senderId: orig.from.streamId });
             break;
           }
           default:
@@ -1860,7 +2002,7 @@ details.asks summary:hover{color:var(--fg)}
           const target = parts[1];
           const msg = parts.slice(2).join(' ');
           sendEnvelope('chat', { text: msg }, { to: target });
-          addMessage('chat', myIdentity.name + ' → ' + target, msg, Date.now());
+          addMessage('chat', myIdentity.name + ' → ' + target, msg, Date.now(), undefined, { senderId: myStreamId, self: true });
           return;
         }
         case 'cmd': {
@@ -1957,7 +2099,7 @@ details.asks summary:hover{color:var(--fg)}
     if (!connected) { addMessage('system', 'System', 'Not connected', Date.now()); return; }
     const broadcastTarget = chatTarget.value || null;
     sendEnvelope('chat', { text: text }, broadcastTarget ? { to: broadcastTarget } : undefined);
-    addMessage('chat', myIdentity.name + (broadcastTarget ? ' → ' + broadcastTarget : ''), text, Date.now());
+    addMessage('chat', myIdentity.name + (broadcastTarget ? ' → ' + broadcastTarget : ''), text, Date.now(), undefined, { senderId: myStreamId, self: true });
   }
 
   // Matches the CLI's default. The receiver rebuilds the file by appending
@@ -2486,6 +2628,25 @@ details.asks summary:hover{color:var(--fg)}
     if (e.key === 'Escape' && micActive) { e.preventDefault(); stopMic(); }
   });
   chatTarget.addEventListener('change', () => { selectedPeer = chatTarget.value; renderPeers(); renderDetails(); });
+  btnClearOffline.addEventListener('click', () => {
+    for (const [sid, p] of Array.from(peers.entries())) {
+      if (!p.connected) {
+        peers.delete(sid);
+        if (selectedPeer === sid) { selectedPeer = ''; chatTarget.value = ''; }
+      }
+    }
+    renderPeers();
+    renderDetails();
+  });
+  btnJumpBottom.addEventListener('click', () => {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    btnJumpBottom.hidden = true;
+  });
+  messagesEl.addEventListener('scroll', () => {
+    if (messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 48) {
+      btnJumpBottom.hidden = true;
+    }
+  });
   $('btn-theme').addEventListener('click', () => {
     const root = document.documentElement;
     const current = root.getAttribute('data-theme') ||

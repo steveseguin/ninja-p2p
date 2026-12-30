@@ -213,5 +213,61 @@ test("the dashboard keeps saved name over default URL placeholder and avoids res
   assert.match(rootDashboard, /VOICE_FINAL_PAUSE_MS/);
 });
 
+test("the dashboard renders XSS-safe Markdown, assigns distinct per-peer colors, and supports offline cleanup + jump-to-bottom", () => {
+  assert.match(rootDashboard, /id="btn-clear-offline"/);
+  assert.match(rootDashboard, /id="btn-jump-bottom"/);
+  assert.match(rootDashboard, /div\.dataset\.pcolor = String\(peerColorIndex\(peerColorKey\(/);
+  assert.match(rootDashboard, /renderSafeMarkdown\(msg\.body\)/);
+
+  const start = rootDashboard.indexOf("function escHtml(s)");
+  const end = rootDashboard.indexOf("const isRecord =");
+  assert.ok(start !== -1 && end > start, "markdown and peer-color helper block must exist in dashboard.html");
+  const helperCode = rootDashboard.slice(start, end);
+  const helpers = new Function(
+    `${helperCode}\nreturn { escHtml, peerColorKey, peerColorIndex, renderSafeMarkdown };`,
+  )() as {
+    escHtml: (s: unknown) => string;
+    peerColorKey: (senderId: unknown, senderName: unknown) => string;
+    peerColorIndex: (key: unknown) => number;
+    renderSafeMarkdown: (raw: unknown) => string;
+  };
+
+  // Operator dashboard tabs rotate random dashboard_xxxxxxxx IDs on reload but keep one color by name.
+  assert.equal(helpers.peerColorKey("dashboard_1111aaaa", "Steve → ag_ai5090_main"), "Steve");
+  assert.equal(helpers.peerColorKey("dashboard_2222bbbb", "Steve"), "Steve");
+  assert.equal(helpers.peerColorKey("ag_ai5090_main", "Antigravity (AI-5090)"), "ag_ai5090_main");
+
+  const fleetColors = [
+    helpers.peerColorIndex(helpers.peerColorKey("ag_cloud_coordinator", "AG Cloud Coordinator")),
+    helpers.peerColorIndex(helpers.peerColorKey("ag_ai5090_main", "Antigravity (AI-5090)")),
+    helpers.peerColorIndex(helpers.peerColorKey("ag_steve_b70s_arcane", "Antigravity steve-b70s")),
+    helpers.peerColorIndex(helpers.peerColorKey("ag_turind8_arcane", "TurinD8 Arcane")),
+    helpers.peerColorIndex(helpers.peerColorKey("dashboard_885a143a", "Steve")),
+  ];
+  for (const idx of fleetColors) assert.ok(idx >= 0 && idx < 8);
+  assert.equal(new Set(fleetColors).size, 5, "active fleet members should map to distinct color buckets");
+
+  // Markdown formatting preserves snake_case & math and neutralizes HTML/XSS payloads.
+  const formatted = helpers.renderSafeMarkdown(
+    "**#743 (Studio P0):** Fix `ag_ai5090_main` & *fast* path at https://example.com/docs. Ping @ag_ai5090_main (2 * 3 = 6).",
+  );
+  assert.match(formatted, /<strong>#743 \(Studio P0\):<\/strong>/);
+  assert.match(formatted, /<code>ag_ai5090_main<\/code>/);
+  assert.match(formatted, /<em>fast<\/em>/);
+  assert.match(formatted, /<a href="https:\/\/example\.com\/docs" target="_blank" rel="noopener noreferrer">https:\/\/example\.com\/docs<\/a>\./);
+  assert.match(formatted, /<span class="mention">@ag_ai5090_main<\/span>/);
+  assert.match(formatted, /\(2 \* 3 = 6\)\./);
+
+  const fenced = helpers.renderSafeMarkdown("Example:\n```js\nconst x = '<script>**nope**</script>';\n```");
+  assert.match(fenced, /<pre class="md-pre"><code>const x = &#39;&lt;script&gt;\*\*nope\*\*&lt;\/script&gt;&#39;;<\/code><\/pre>/);
+
+  const xss = helpers.renderSafeMarkdown(
+    `<script>alert(1)</script><img src=x onerror=alert(1)>[click](javascript:alert(1))\u0000B0\u0000`,
+  );
+  assert.doesNotMatch(xss, /<script|<img|<a\b/i);
+  assert.match(xss, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(xss, /\[click\]\(javascript:alert\(1\)\)/);
+});
+
 
 

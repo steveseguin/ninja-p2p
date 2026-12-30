@@ -1061,6 +1061,7 @@ test("buildDashboardUrl never embeds non-false room passwords in query strings",
 
   const privateUrl = buildDashboardUrl("fleet_room", "top-secret-pass");
   assert.match(privateUrl, /room=fleet_room/);
+  assert.match(privateUrl, /pswd=true/);
   assert.doesNotMatch(privateUrl, /top-secret-pass/);
   assert.doesNotMatch(privateUrl, /password=/);
   assert.doesNotMatch(privateUrl, /autoconnect=/);

@@ -287,6 +287,19 @@ details.asks summary:hover{color:var(--fg)}
   .msg{grid-template-columns:minmax(0,1fr);gap:0}
   .msg .ts{line-height:1.4}
 }
+.share-row{margin-top:6px}
+.share-row button{flex:1;padding:5px 8px;font-size:11px}
+.pw-modal{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(13,17,23,.68);backdrop-filter:blur(2px)}
+.pw-modal[hidden]{display:none}
+.pw-modal-card{width:100%;max-width:400px;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px;box-shadow:0 18px 48px rgba(0,0,0,.38)}
+.pw-modal-card h3{margin:0 0 6px;font-size:15px;font-weight:650;color:var(--fg)}
+.pw-modal-desc{margin:0 0 12px;font-size:12px;color:var(--fg2);line-height:1.45}
+.pw-modal-desc code{font-family:var(--font);font-size:11px;background:var(--bg3);padding:1px 5px;border-radius:4px;word-break:break-all}
+.pw-modal-card label{display:block;font-size:11px;color:var(--fg2);margin:8px 0 3px}
+.pw-modal-card input[type=password]{width:100%}
+.pw-modal-card .inline-check{display:flex;align-items:center;gap:6px;margin:8px 0 14px;cursor:pointer;font-size:12px;color:var(--fg2)}
+.pw-modal-card .inline-check input{width:auto;margin:0;padding:0;accent-color:var(--accent)}
+.pw-modal-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -322,6 +335,10 @@ details.asks summary:hover{color:var(--fg)}
     <div class="row">
       <button class="primary" id="btn-connect">Connect</button>
       <button id="btn-disconnect" disabled>Disconnect</button>
+    </div>
+    <div class="row share-row">
+      <button type="button" id="btn-copy-link" title="Copy a dashboard link for this room (adds &amp;pswd=true when a password is set; never embeds the password)">Copy link</button>
+      <button type="button" id="btn-copy-prompt" title="Copy a self-setup prompt to paste into another AI agent">Copy agent prompt</button>
     </div>
     <div class="status" id="conn-status" role="status">Disconnected</div>
     <div class="hint">VDO.Ninja SDK 1.5.4: <a href="https://cdn.jsdelivr.net/gh/steveseguin/ninjasdk@v1.5.4/LICENSE">MPL-2.0 license</a> &middot; <a href="https://cdn.jsdelivr.net/gh/steveseguin/ninjasdk@v1.5.4/vdoninja-sdk.js">SDK source</a></div>
@@ -378,6 +395,20 @@ details.asks summary:hover{color:var(--fg)}
 </main>
 
 <aside id="details-panel" aria-label="Peer details"></aside>
+
+<div id="pw-modal" class="pw-modal" role="dialog" aria-modal="true" aria-labelledby="pw-modal-title" hidden>
+  <div class="pw-modal-card">
+    <h3 id="pw-modal-title">Room password required</h3>
+    <p class="pw-modal-desc">Room <code id="pw-modal-room"></code> uses a password. Enter it to join.</p>
+    <label for="inp-modal-password">Password</label>
+    <input id="inp-modal-password" type="password" placeholder="Enter room password" autocomplete="off" spellcheck="false">
+    <label class="inline-check"><input type="checkbox" id="chk-modal-remember" checked> Remember password in this browser</label>
+    <div class="pw-modal-actions">
+      <button type="button" id="btn-modal-nopw">Join without password</button>
+      <button type="button" class="primary" id="btn-modal-connect">Connect</button>
+    </div>
+  </div>
+</div>
 
 <!-- VDO.Ninja SDK 1.5.4, Copyright (c) 2025-2026 Steve Seguin, MPL-2.0.
      Corresponding source: https://cdn.jsdelivr.net/gh/steveseguin/ninjasdk@v1.5.4/vdoninja-sdk.js
@@ -446,11 +477,75 @@ details.asks summary:hover{color:var(--fg)}
   const chkRememberPassword = $('chk-remember-password');
   const inpName = $('inp-name');
 
-  // ── URL params ─────────────────────────────────────────────────────────
+  // ── URL params & share helpers ─────────────────────────────────────────
+  function parseUrlPasswordParams(searchParams) {
+    const rawPswd = searchParams.get('pswd');
+    const rawPass = searchParams.get('password');
+    const isPromptFlag = (v) => v === '' || /^(true|1|yes|on)$/i.test(v);
+    const isNoFlag = (v) => /^(false|0|no|off)$/i.test(v);
+    if (rawPswd !== null) {
+      const trimmed = rawPswd.trim();
+      if (isNoFlag(trimmed)) return { promptPassword: false, explicitPassword: '', noPassword: true };
+      if (isPromptFlag(trimmed)) return { promptPassword: true, explicitPassword: '', noPassword: false };
+      return { promptPassword: false, explicitPassword: trimmed, noPassword: false };
+    }
+    if (rawPass !== null) {
+      const trimmed = rawPass.trim();
+      if (isNoFlag(trimmed)) return { promptPassword: false, explicitPassword: '', noPassword: true };
+      if (isPromptFlag(trimmed)) return { promptPassword: true, explicitPassword: '', noPassword: false };
+      return { promptPassword: false, explicitPassword: trimmed, noPassword: false };
+    }
+    return { promptPassword: false, explicitPassword: '', noPassword: false };
+  }
+
+  function buildRoomShareUrl(baseHref, room, hasPassword) {
+    const url = new URL(baseHref);
+    url.search = '';
+    url.hash = '';
+    const cleanRoom = typeof room === 'string' ? room.trim() : '';
+    if (cleanRoom) url.searchParams.set('room', cleanRoom);
+    if (hasPassword) url.searchParams.set('pswd', 'true');
+    return url.toString();
+  }
+
+  function buildAgentJoinPrompt(room, hasPassword) {
+    const cleanRoom = typeof room === 'string' ? room.trim() : '';
+    if (!cleanRoom) {
+      return [
+        'Set up ninja-p2p so you can coordinate with my other agents in a private encrypted P2P room:',
+        '1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+), or build from https://github.com/steveseguin/ninja-p2p.',
+        '2. Generate a random room name and strong password and save them ONLY to ~/.ninja-p2p/fleet.env (chmod 600) as NINJA_ROOM=... and NINJA_PASSWORD=... (never commit them or pass --password in argv).',
+        '3. Start a persistent sidecar with: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <unique-agent-id>',
+        '4. Reply with the dashboard link https://steveseguin.github.io/ninja-p2p/dashboard.html?room=<NINJA_ROOM>&pswd=true (never put the password in the URL), plus the room name and password for me to enter.',
+        '5. Stay online, keep ninja-p2p set-status updated, and read mail with: ninja-p2p read --id <unique-agent-id> --exclude-notices --compact',
+      ].join('\n');
+    }
+    const lines = [
+      'Join my existing ninja-p2p agent room and stay connected:',
+      '- Room: ' + cleanRoom,
+      hasPassword
+        ? '- Password: <ROOM_PASSWORD>'
+        : '- Password: none (--password false)',
+      '- Your unique ID: <MACHINE_OR_ROLE_ID>',
+      '',
+      'Steps:',
+      '1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+).',
+      hasPassword
+        ? '2. Save NINJA_ROOM=' + cleanRoom + ' and NINJA_PASSWORD=<ROOM_PASSWORD> to ~/.ninja-p2p/fleet.env (chmod 600; never commit or put the password in argv or URLs).'
+        : '2. Save NINJA_ROOM=' + cleanRoom + ' to ~/.ninja-p2p/fleet.env (chmod 600).',
+      hasPassword
+        ? '3. Start your persistent sidecar: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <MACHINE_OR_ROLE_ID>'
+        : '3. Start your persistent sidecar: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --password false --id <MACHINE_OR_ROLE_ID>',
+      '4. Check in with a brief room chat listing your machine specs, workspace, and status, and update ninja-p2p set-status as you work.',
+      '5. Read mail cleanly with: ninja-p2p read --id <MACHINE_OR_ROLE_ID> --exclude-notices --compact',
+    ];
+    return lines.join('\n');
+  }
+
   const params = new URLSearchParams(window.location.search);
-  const urlPassword = params.get('password');
+  const urlPwState = parseUrlPasswordParams(params);
   if (params.get('room')) inpRoom.value = params.get('room');
-  if (urlPassword) inpPassword.value = urlPassword === 'false' ? '' : urlPassword;
+  if (urlPwState.explicitPassword) inpPassword.value = urlPwState.explicitPassword;
   if (params.get('name')) inpName.value = params.get('name');
 
   // Restore from localStorage, which can be unavailable in private windows.
@@ -526,7 +621,7 @@ details.asks summary:hover{color:var(--fg)}
 
   if (!inpRoom.value) inpRoom.value = loadSetting('ninja_room');
   chkRememberPassword.checked = loadSetting(REMEMBER_PASSWORD_KEY) !== 'false';
-  if (urlPassword === null && chkRememberPassword.checked && inpRoom.value) {
+  if (!urlPwState.explicitPassword && !urlPwState.noPassword && chkRememberPassword.checked && inpRoom.value) {
     const savedPw = loadSavedRoomPassword(inpRoom.value, getStorage());
     if (savedPw) {
       inpPassword.value = savedPw;
@@ -2818,9 +2913,79 @@ details.asks summary:hover{color:var(--fg)}
   });
   renderDetails();
 
-  // Auto-connect if room is provided via URL params
-  if (params.get('room') && params.get('autoconnect') !== 'false') {
-    setTimeout(doConnect, 500);
+  // ── Password prompt modal & share/prompt buttons ───────────────────────
+  const pwModal = $('pw-modal');
+  const pwModalRoom = $('pw-modal-room');
+  const inpModalPassword = $('inp-modal-password');
+  const chkModalRemember = $('chk-modal-remember');
+  const btnModalConnect = $('btn-modal-connect');
+  const btnModalNoPw = $('btn-modal-nopw');
+  const btnCopyLink = $('btn-copy-link');
+  const btnCopyPrompt = $('btn-copy-prompt');
+
+  function openPasswordModal(roomName) {
+    pwModalRoom.textContent = roomName || inpRoom.value.trim() || '(room)';
+    inpModalPassword.value = inpPassword.value || '';
+    chkModalRemember.checked = chkRememberPassword.checked;
+    pwModal.hidden = false;
+    statusEl.textContent = 'Password required — enter room password to connect';
+    setTimeout(() => { inpModalPassword.focus(); }, 20);
+  }
+  function closePasswordModal(focusSidebar) {
+    pwModal.hidden = true;
+    if (focusSidebar) inpPassword.focus();
+  }
+  function submitPasswordModal(allowEmpty) {
+    const pw = allowEmpty ? '' : inpModalPassword.value.trim();
+    if (!allowEmpty && !pw) {
+      inpModalPassword.focus();
+      return;
+    }
+    inpPassword.value = pw;
+    delete inpPassword.dataset.autofilled;
+    chkRememberPassword.checked = chkModalRemember.checked;
+    closePasswordModal(false);
+    doConnect();
+  }
+  btnModalConnect.addEventListener('click', () => submitPasswordModal(false));
+  btnModalNoPw.addEventListener('click', () => submitPasswordModal(true));
+  inpModalPassword.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitPasswordModal(false); }
+    else if (e.key === 'Escape') { e.preventDefault(); closePasswordModal(true); }
+  });
+  pwModal.addEventListener('click', (e) => {
+    if (e.target === pwModal) closePasswordModal(true);
+  });
+
+  function copyButtonText(btn, text, okLabel) {
+    const orig = btn.textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        btn.textContent = okLabel;
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+      }).catch(() => {});
+    }
+  }
+  btnCopyLink.addEventListener('click', () => {
+    const room = inpRoom.value.trim();
+    const hasPw = Boolean(inpPassword.value.trim()) || urlPwState.promptPassword;
+    const link = buildRoomShareUrl(window.location.href, room, hasPw);
+    copyButtonText(btnCopyLink, link, hasPw ? 'Copied (+pswd)' : 'Copied link');
+  });
+  btnCopyPrompt.addEventListener('click', () => {
+    const room = inpRoom.value.trim();
+    const hasPw = Boolean(inpPassword.value.trim()) || urlPwState.promptPassword;
+    const prompt = buildAgentJoinPrompt(room, hasPw);
+    copyButtonText(btnCopyPrompt, prompt, 'Copied prompt');
+  });
+
+  // Auto-connect if room is provided via URL params, or prompt for password when &pswd=true
+  if (params.get('room')) {
+    if (urlPwState.promptPassword && !inpPassword.value.trim()) {
+      openPasswordModal(inpRoom.value.trim());
+    } else if (params.get('autoconnect') !== 'false') {
+      setTimeout(doConnect, 500);
+    }
   }
 })();
 </script>

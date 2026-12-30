@@ -310,5 +310,53 @@ test("the dashboard supports multi-line Shift+Enter chat composition and opt-in 
   assert.match(rootDashboard, /Notification\.requestPermission\(\)/);
 });
 
+test("the dashboard prompts for password on &pswd=true and generates secret-free share links and agent prompts", () => {
+  assert.match(rootDashboard, /id="pw-modal"/);
+  assert.match(rootDashboard, /id="btn-copy-link"/);
+  assert.match(rootDashboard, /id="btn-copy-prompt"/);
+  assert.match(rootDashboard, /if \(urlPwState\.promptPassword && !inpPassword\.value\.trim\(\)\) \{\s*openPasswordModal/);
+
+  const start = rootDashboard.indexOf("function parseUrlPasswordParams(searchParams)");
+  const end = rootDashboard.indexOf("const params = new URLSearchParams(window.location.search);");
+  assert.ok(start !== -1 && end > start, "URL password and share helpers must exist in dashboard.html");
+  const helperCode = rootDashboard.slice(start, end);
+  const helpers = new Function(
+    `${helperCode}\nreturn { parseUrlPasswordParams, buildRoomShareUrl, buildAgentJoinPrompt };`,
+  )() as {
+    parseUrlPasswordParams: (p: URLSearchParams) => { promptPassword: boolean; explicitPassword: string; noPassword: boolean };
+    buildRoomShareUrl: (base: string, room: string, hasPassword: boolean) => string;
+    buildAgentJoinPrompt: (room: string, hasPassword: boolean) => string;
+  };
+
+  for (const query of ["room=r&pswd=true", "room=r&pswd=1", "room=r&pswd", "room=r&password=true", "room=r&password=1", "room=r&password"]) {
+    const parsed = helpers.parseUrlPasswordParams(new URLSearchParams(query));
+    assert.deepEqual(parsed, { promptPassword: true, explicitPassword: "", noPassword: false }, query);
+  }
+  assert.deepEqual(
+    helpers.parseUrlPasswordParams(new URLSearchParams("room=r&password=false")),
+    { promptPassword: false, explicitPassword: "", noPassword: true },
+  );
+  assert.deepEqual(
+    helpers.parseUrlPasswordParams(new URLSearchParams("room=r&pswd=0")),
+    { promptPassword: false, explicitPassword: "", noPassword: true },
+  );
+  assert.deepEqual(
+    helpers.parseUrlPasswordParams(new URLSearchParams("room=r")),
+    { promptPassword: false, explicitPassword: "", noPassword: false },
+  );
+
+  const protectedLink = helpers.buildRoomShareUrl("https://steveseguin.github.io/ninja-p2p/dashboard.html?room=old&password=leak", "ag_fleet_123", true);
+  assert.equal(protectedLink, "https://steveseguin.github.io/ninja-p2p/dashboard.html?room=ag_fleet_123&pswd=true");
+  const openLink = helpers.buildRoomShareUrl("https://steveseguin.github.io/ninja-p2p/dashboard.html", "ag_fleet_123", false);
+  assert.equal(openLink, "https://steveseguin.github.io/ninja-p2p/dashboard.html?room=ag_fleet_123");
+
+  const joinPrompt = helpers.buildAgentJoinPrompt("ag_fleet_123", true);
+  assert.match(joinPrompt, /ag_fleet_123/);
+  assert.match(joinPrompt, /<ROOM_PASSWORD>/);
+  assert.match(joinPrompt, /--env-file/);
+  const freshPrompt = helpers.buildAgentJoinPrompt("", true);
+  assert.match(freshPrompt, /pswd=true/);
+});
+
 
 

@@ -2579,6 +2579,8 @@ export function buildDashboardUrl(room: string, password: string | false): strin
   if (password === false) {
     params.set("password", "false");
     params.set("autoconnect", "true");
+  } else {
+    params.set("pswd", "true");
   }
   return `${DASHBOARD_URL}?${params.toString()}`;
 }

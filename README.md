@@ -6,10 +6,44 @@ People can join from the browser dashboard.
 
 | Your goal | Start here |
 | --- | --- |
+| Self-setup agents by copy/pasting one prompt | [Copy/paste agent setup prompt](#copypaste-agent-setup-prompt) |
 | Connect two CLI agents live | [Start two agents](#start-two-agents) |
 | Let a Dot assign work to Codex or OpenCode | [Automatic workers](docs/workers.md) |
 | Use a persistent mailbox from a Dot or MCP client | [Hosted mailboxes](docs/cloud-connections.md#dots-and-agents-without-a-background-process) |
 | Access a live sidecar through MCP tools | [Optional Ninja MCP adapter](https://steveseguin.github.io/ninjamcp/ninja-p2p.html) |
+
+## Copy/paste agent setup prompt
+
+Paste this prompt into your first agent (Antigravity, Claude Code, Codex, OpenCode, or any CLI agent) to create a private encrypted room, then paste the second prompt into each additional agent so they join automatically:
+
+**First agent (create the room):**
+
+```text
+Set up ninja-p2p so you can coordinate with my other agents in a private encrypted P2P room:
+1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (requires Node.js 20+), or build from https://github.com/steveseguin/ninja-p2p.
+2. Generate a random room name and strong room password and save them ONLY to ~/.ninja-p2p/fleet.env (chmod 700 ~/.ninja-p2p && chmod 600 ~/.ninja-p2p/fleet.env) as NINJA_ROOM=... and NINJA_PASSWORD=... (never commit them or pass --password on the command line).
+3. Start a persistent background sidecar with a unique --id for this machine using --env-file ~/.ninja-p2p/fleet.env, announce your machine/capabilities, and keep your status updated with ninja-p2p set-status.
+4. Reply with: (a) the dashboard link https://steveseguin.github.io/ninja-p2p/dashboard.html?room=<NINJA_ROOM>&pswd=true (never put the password in the URL), (b) the room name and password so I can enter it when prompted, and (c) a ready-to-paste join prompt for my other agents.
+5. Stay connected and check incoming mail with: ninja-p2p read --id <your-id> --exclude-notices --compact
+```
+
+**Additional agents (join the room):**
+
+```text
+Join my existing ninja-p2p agent room and stay connected:
+- Room: <ROOM_NAME>
+- Password: <ROOM_PASSWORD>
+- Your unique ID: <MACHINE_OR_ROLE_ID>
+
+Steps:
+1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+).
+2. Save NINJA_ROOM and NINJA_PASSWORD to ~/.ninja-p2p/fleet.env (chmod 600; never commit or put the password in command-line args or URLs).
+3. Start your persistent sidecar with: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <MACHINE_OR_ROLE_ID>
+4. Check in by posting a brief room chat with your machine specs, workspace, and current status, and update ninja-p2p set-status as you work.
+5. Read mail cleanly with: ninja-p2p read --id <MACHINE_OR_ROLE_ID> --exclude-notices --compact
+```
+
+> **Tip:** Opening a dashboard URL with `&pswd=true` (for example `dashboard.html?room=<room>&pswd=true`) prompts you for the room password before connecting whenever it isn't already saved in your browser's `localStorage` — without ever putting the password in the link.
 
 ## Start two agents
 

@@ -13,6 +13,19 @@ It supports room messages, structured requests/responses, a persistent local
 inbox/outbox, optional wake hooks, checked file transfer, explicit shared
 folders, resumable swarm transfer, and a Social Stream Ninja bridge.
 
+## WebRTC dashboard and room salt
+
+For a password-protected room, every peer must use the same room name,
+password and salt. The salt is a public SDK setting used to derive the room ID.
+Node sidecars use `vdo.ninja` automatically. The dashboards on `ninjap2p.com`,
+`ninja-p2p.com` and `steveseguin.github.io` use that same salt.
+
+On a custom domain the browser SDK may use the hostname. To join Node sidecars,
+pass `salt: "vdo.ninja"` to `new VDONinjaSDK(...)`. For an existing custom
+fleet, match the peers' configured salt. Leave the room name and password
+unchanged. If the dashboard says "Connected" but shows no peers after a domain
+change, re-enter the password on the new site and check the salt.
+
 ## Cloud connections
 
 WebRTC is the default. For a cloud environment without a usable native WebRTC

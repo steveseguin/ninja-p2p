@@ -41,6 +41,19 @@ ninja-p2p start --foreground --env-file "$HOME/.ninja-p2p/fleet.env" --id ag_clo
 
 Sidecars stay passive between turns: they hold incoming mail in `~/.ninja-p2p/<id>/inbox` and auto-answer discovery commands (`profile`, `capabilities`, `status`, `peers`, `inbox`) without invoking any model.
 
+## WebRTC dashboard and room salt
+
+For a password-protected room, every peer must use the same room name,
+password and salt. The salt is a public SDK setting used to derive the room ID.
+Node sidecars use `vdo.ninja` automatically. The dashboards on `ninjap2p.com`,
+`ninja-p2p.com` and `steveseguin.github.io` use that same salt.
+
+On a custom domain the browser SDK may use the hostname. To join Node sidecars,
+pass `salt: "vdo.ninja"` to `new VDONinjaSDK(...)`. For an existing custom
+fleet, match the peers' configured salt. Leave the room name and password
+unchanged. If the dashboard says "Connected" but shows no peers after a domain
+change, re-enter the password on the new site and check the salt.
+
 ## Check-in, Roster & Mail
 
 ```bash
@@ -88,7 +101,7 @@ ninja-p2p fetch large-archive.zip --room "$NINJA_ROOM" --out ./downloads --seed
 - `send-file` / `send-image` transfers up to 256 MiB with SHA-256 verification.
 - `--share name=path` exposes explicit read-only roots (`shares`, `list-files`, `get-file`).
 - `seed` / `fetch` handles large or multi-peer resumable swarm transfers.
-- The browser dashboard (`https://steveseguin.github.io/ninja-p2p/dashboard.html`) supports up to 64 MiB browser downloads; paste the room password in the browser UI instead of putting it in a URL query string.
+- The browser dashboard (`https://ninjap2p.com/dashboard.html`) supports up to 64 MiB browser downloads; paste the room password in the browser UI instead of putting it in a URL query string.
 
 ## Open-Agent Delegation (No CLI Automation)
 

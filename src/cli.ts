@@ -38,6 +38,7 @@ import {
   type SkillUpdatePayload,
 } from "./protocol.js";
 import {
+  bindQueuedAgentActions,
   ensureAgentState,
   getInboxSummary,
   isInboxWorthy,
@@ -276,7 +277,7 @@ async function main(argv: string[]): Promise<void> {
       }
       await runOneShot(parsed.options, (bridge) => {
         bridge.chat(parsed.text);
-        console.log(`sent chat to room ${parsed.options.room}`);
+        return `sent chat to room ${parsed.options.room}`;
       });
       return;
     case "dm":
@@ -291,8 +292,10 @@ async function main(argv: string[]): Promise<void> {
       }
       await runOneShot(parsed.options, (bridge) => {
         const envelope = createEnvelope(bridge.identity, "chat", { text: parsed.text }, { to: parsed.target });
-        bridge.sendRaw(envelopeToWire(envelope), parsed.target);
-        console.log(`sent direct chat to ${parsed.target}`);
+        if (!bridge.sendRaw(envelopeToWire(envelope), parsed.target)) {
+          throw new Error(`Transport rejected the send to ${parsed.target}`);
+        }
+        return `sent direct chat to ${parsed.target}`;
       });
       return;
     case "send-file":
@@ -311,7 +314,7 @@ async function main(argv: string[]): Promise<void> {
       }
       await runOneShot(parsed.options, (bridge) => {
         const offer = sendFileFromPath(bridge, parsed.target, filePath, transferKind);
-        console.log(`sent ${transferKind} ${offer.name} to ${parsed.target}`);
+        return `sent ${transferKind} ${offer.name} to ${parsed.target}`;
       });
       return;
     }
@@ -327,7 +330,7 @@ async function main(argv: string[]): Promise<void> {
       }
       await runOneShot(parsed.options, (bridge) => {
         bridge.command(parsed.target, "shares");
-        console.log(`requested shares from ${parsed.target}`);
+        return `requested shares from ${parsed.target}`;
       });
       return;
     case "list-files":
@@ -349,7 +352,7 @@ async function main(argv: string[]): Promise<void> {
           share: parsed.share,
           path: parsed.folderPath || "",
         });
-        console.log(`requested ${parsed.share}${parsed.folderPath ? `/${parsed.folderPath}` : ""} from ${parsed.target}`);
+        return `requested ${parsed.share}${parsed.folderPath ? `/${parsed.folderPath}` : ""} from ${parsed.target}`;
       });
       return;
     case "get-file":
@@ -371,7 +374,7 @@ async function main(argv: string[]): Promise<void> {
           share: parsed.share,
           path: parsed.filePath,
         });
-        console.log(`requested file ${parsed.share}/${parsed.filePath} from ${parsed.target}`);
+        return `requested file ${parsed.share}/${parsed.filePath} from ${parsed.target}`;
       });
       return;
     case "command":
@@ -390,8 +393,10 @@ async function main(argv: string[]): Promise<void> {
           command: parsed.command,
           args: parsed.args,
         }, { to: parsed.target });
-        bridge.sendRaw(envelopeToWire(envelope), parsed.target);
-        console.log(`sent command ${parsed.command} to ${parsed.target}`);
+        if (!bridge.sendRaw(envelopeToWire(envelope), parsed.target)) {
+          throw new Error(`Transport rejected the send to ${parsed.target}`);
+        }
+        return `sent command ${parsed.command} to ${parsed.target}`;
       });
       return;
     case "respond":
@@ -408,7 +413,7 @@ async function main(argv: string[]): Promise<void> {
       }
       await runOneShot(parsed.options, (bridge) => {
         sendCommandResponse(bridge, parsed.target, parsed.requestId, parsed.result, parsed.error);
-        console.log(`sent response to ${parsed.target} for ${parsed.requestId}`);
+        return `sent response to ${parsed.target} for ${parsed.requestId}`;
       });
       return;
     case "event":
@@ -424,7 +429,7 @@ async function main(argv: string[]): Promise<void> {
       }
       await runOneShot(parsed.options, (bridge) => {
         bridge.publishEvent(parsed.topic, parsed.eventKind, parsed.data);
-        console.log(`published event ${parsed.topic}/${parsed.eventKind}`);
+        return `published event ${parsed.topic}/${parsed.eventKind}`;
       });
       return;
     case "task":
@@ -440,7 +445,7 @@ async function main(argv: string[]): Promise<void> {
       }
       await runOneShot(parsed.options, (bridge) => {
         bridge.command(parsed.target, "task", { request: parsed.request });
-        console.log(`sent task request to ${parsed.target}`);
+        return `sent task request to ${parsed.target}`;
       });
       return;
     case "review":
@@ -456,7 +461,7 @@ async function main(argv: string[]): Promise<void> {
       }
       await runOneShot(parsed.options, (bridge) => {
         bridge.command(parsed.target, "review", { request: parsed.request });
-        console.log(`sent review request to ${parsed.target}`);
+        return `sent review request to ${parsed.target}`;
       });
       return;
     case "plan":
@@ -472,7 +477,7 @@ async function main(argv: string[]): Promise<void> {
       }
       await runOneShot(parsed.options, (bridge) => {
         bridge.command(parsed.target, "plan", { request: parsed.request });
-        console.log(`sent plan request to ${parsed.target}`);
+        return `sent plan request to ${parsed.target}`;
       });
       return;
     case "approve":
@@ -488,7 +493,7 @@ async function main(argv: string[]): Promise<void> {
       }
       await runOneShot(parsed.options, (bridge) => {
         bridge.command(parsed.target, "approve", { request: parsed.request });
-        console.log(`sent approval request to ${parsed.target}`);
+        return `sent approval request to ${parsed.target}`;
       });
       return;
   }
@@ -749,6 +754,7 @@ export function getAgentStatus(stateDir: string): Record<string, unknown> {
     work: presence?.work ?? null,
     pending: inbox.pending,
     queued: inbox.queued,
+    ...(inbox.queuedForOtherRooms ? { queuedForOtherRooms: inbox.queuedForOtherRooms } : {}),
     peersKnown: inbox.peersKnown,
     peersConnected: inbox.peersConnected,
     senders: inbox.senders,
@@ -1133,6 +1139,7 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
     if (receipt?.stage === "delivery_unknown") console.error(`[P2P] Relay delivery unknown: ${receipt.message_id}`);
   });
 
+  bindQueuedAgentActions(options.stateDir, options.room);
   writeAgentSession(options.stateDir, {
     room: options.room,
     streamId: options.streamId,
@@ -1287,13 +1294,24 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
   });
 }
 
-async function runOneShot(options: CliCommonOptions, send: (bridge: VDOBridge) => void): Promise<void> {
+async function runOneShot(options: CliCommonOptions, send: (bridge: VDOBridge) => string): Promise<void> {
   const bridge = createBridge(options, "oneshot");
   await bridge.connect();
-  await delay(options.waitMs);
-  send(bridge);
-  await delay(500);
-  await bridge.disconnect();
+  try {
+    await delay(options.waitMs);
+    let broadcastRejected = false;
+    bridge.bus.once("broadcast:rejected", () => { broadcastRejected = true; });
+    const confirmation = send(bridge);
+    // A channel can open during the grace period. Anything still in this
+    // one-shot bridge's memory queue will be lost on disconnect.
+    await delay(500);
+    if (broadcastRejected) throw new Error("Transport rejected the room broadcast.");
+    const [waiting] = bridge.bus.getOfflineQueuePeers();
+    if (waiting !== undefined) throw new Error(`No open channel to ${waiting}. Message was not sent.`);
+    console.log(confirmation);
+  } finally {
+    await bridge.disconnect();
+  }
 }
 
 async function runConnect(options: CliCommonOptions): Promise<void> {
@@ -1525,6 +1543,7 @@ export function flushAgentOutbox(
 ): void {
   const blockedTargets = new Set<string>();
   for (const item of listQueuedAgentActions(stateDir)) {
+    if (item.action.room && item.action.room !== bridge.getRoom()) continue;
     const direct = item.action.kind === "dm" || item.action.kind === "command" || item.action.kind === "response" || item.action.kind === "handoff";
     if ("target" in item.action && blockedTargets.has(item.action.target)) continue;
     try {
@@ -2135,6 +2154,8 @@ function getCommandPrefix(options: CliCommonOptions): string {
 
 export function buildAgentEnv(options: CliCommonOptions, baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...baseEnv };
+  // buildAgentArgs already forwards every resolved share, including environment shares.
+  delete env.NINJA_SHARE;
   if (options.envFromFile && options.transport === "http" && !options.relayConfig) {
     for (const key of ["NINJA_RELAY_URL", "NINJA_RELAY_TOKEN", "NINJA_RELAY_KEY"]) {
       if (options.envFromFile[key] !== undefined) {

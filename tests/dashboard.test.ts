@@ -296,7 +296,14 @@ test("the dashboard supports All/Chat/Direct message filtering, search, unread t
   const mentionChat = { type: "chat", sender: "AI-5090", body: "Hey @Steve check this", direct: false };
   const dmChat = { type: "chat", sender: "AI-5090", body: "Private update", direct: true };
   const statusEvent = { type: "event", sender: "AI-5090", body: "status: busy" };
+  const attachment = { ...dmChat, attachments: [{ name: "Screenshot.png" }] };
+  const download = { ...statusEvent, downloadUrl: "blob:local", download: { name: "Report.pdf" } };
 
+  assert.equal(helpers.messageMatchesFilter(roomChat, "files", "", "Steve", "dashboard_1"), false);
+  assert.equal(helpers.messageMatchesFilter(attachment, "files", "screen", "Steve", "dashboard_1"), true);
+  assert.equal(helpers.messageMatchesFilter(attachment, "direct", ".png", "Steve", "dashboard_1"), true);
+  assert.equal(helpers.messageMatchesFilter(download, "files", "report", "Steve", "dashboard_1"), true);
+  assert.equal(helpers.messageMatchesFilter(download, "files", "missing", "Steve", "dashboard_1"), false);
   assert.equal(helpers.messageMatchesFilter(statusEvent, "all", "", "Steve", "dashboard_1"), true);
   assert.equal(helpers.messageMatchesFilter(statusEvent, "chat", "", "Steve", "dashboard_1"), false);
   assert.equal(helpers.messageMatchesFilter(roomChat, "chat", "", "Steve", "dashboard_1"), true);

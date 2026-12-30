@@ -51,7 +51,7 @@ export type AgentPresenceState = {
   updatedAt: number;
 };
 
-export type QueuedAgentAction = { envelope?: MessageEnvelope } & (
+export type QueuedAgentAction = { room?: string; envelope?: MessageEnvelope } & (
   | { id: string; createdAt: number; kind: "chat"; text: string }
   | { id: string; createdAt: number; kind: "dm"; target: string; text: string }
   | { id: string; createdAt: number; kind: "handoff"; target: string; request: string }
@@ -94,6 +94,7 @@ export type InboxSummary = {
   connected: boolean;
   pending: number;
   queued: number;
+  queuedForOtherRooms?: number;
   room: string | null;
   streamId: string | null;
   stale: boolean;
@@ -184,13 +185,16 @@ export function queueAgentAction(
   if (action.kind === "handoff" && (!isHandoffRequest(action.request) || !action.target ||
     action.target.length > 128 || action.target.includes("\0"))) throw new Error("invalid handoff target or request");
   const paths = ensureAgentState(stateDir);
+  const room = readAgentSession(stateDir)?.room;
   const queued = {
     ...action,
+    ...(room ? { room } : {}),
     id: createMessageId(),
     // Date.now() can repeat during a burst. Keep timestamps monotonic so the
     // filesystem outbox remains FIFO even when several actions share a tick.
     createdAt: nextQueuedActionTimestamp(),
   } as QueuedAgentAction;
+  if (!isQueuedAgentAction(queued)) throw new Error("Invalid outbox action");
   const filename = `${queued.createdAt}_${queued.id}.json`;
   writeJsonAtomic(path.join(paths.outboxDir, filename), queued);
   return queued;
@@ -208,6 +212,15 @@ export function listQueuedAgentActions(stateDir: string): Array<{ action: Queued
     .sort((a, b) => a.action.createdAt - b.action.createdAt);
 }
 
+/** Attach older outbox entries to the last session before replacing session.json.
+ * Work queued before the first start belongs to the first room. */
+export function bindQueuedAgentActions(stateDir: string, firstRoom: string): void {
+  const room = readAgentSession(stateDir)?.room || firstRoom;
+  for (const item of listQueuedAgentActions(stateDir)) {
+    if (item.action.room === undefined) writeJsonAtomic(item.path, { ...item.action, room });
+  }
+}
+
 export function removeQueuedAgentAction(filePath: string): void {
   if (existsSync(filePath)) {
     rmSync(filePath, { force: true });
@@ -220,6 +233,7 @@ function isQueuedAgentAction(value: unknown): value is QueuedAgentAction {
   const text = (key: string): boolean => typeof action[key] === "string";
   const requiredText = (key: string): boolean => text(key) && (action[key] as string).length > 0;
   if (!requiredText("id") || typeof action.createdAt !== "number" || !Number.isFinite(action.createdAt)) return false;
+  if (action.room !== undefined && !requiredText("room")) return false;
   if (action.envelope != null) {
     if (!isValidEnvelope(action.envelope)) return false;
     const type = action.kind === "dm" ? "chat" : action.kind === "command" ? "command"
@@ -442,7 +456,8 @@ export function getInboxSummary(
   const messages = options?.excludeNotices
     ? allMessages.filter((item) => !isPeerLifecycleNotice(item.envelope))
     : allMessages;
-  const queued = listQueuedAgentActions(stateDir).length;
+  const outbox = listQueuedAgentActions(stateDir);
+  const queuedForOtherRooms = outbox.filter(({ action }) => action.room && action.room !== session?.room).length;
   const peers = normalizePeers(readJsonFile<unknown>(paths.peersFile));
   const senders = new Map<string, { streamId: string; name: string; count: number }>();
   const types = new Map<string, number>();
@@ -482,7 +497,8 @@ export function getInboxSummary(
   return {
     connected: session?.connected === true && !stale,
     pending: messages.length,
-    queued,
+    queued: outbox.length,
+    ...(queuedForOtherRooms ? { queuedForOtherRooms } : {}),
     room: session?.room ?? null,
     streamId: session?.streamId ?? null,
     stale,

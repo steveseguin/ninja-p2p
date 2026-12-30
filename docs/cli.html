@@ -760,9 +760,9 @@ ninja-p2p install-skill claude</code></pre><button class="copy-btn" type="button
 <li><code>NINJA_RUNTIME</code>, <code>NINJA_PROVIDER</code>, <code>NINJA_MODEL</code>, <code>NINJA_SUMMARY</code>, <code>NINJA_WORKSPACE</code>, <code>NINJA_CAN</code>, <code>NINJA_ASKS</code>, <code>NINJA_SHARE</code> (profile flags)</li>
 <li><code>NINJA_TRANSPORT</code>, <code>NINJA_RELAY_CONFIG</code>, <code>NINJA_MAILBOX_CONFIG</code> (cloud connections)</li>
 </ul>
-<p><code>NINJA_ROOM</code> acts like <code>--room</code> on every command. With it set, <code>dm --id codex</code>
-opens its own one-shot connection instead of queuing through the running
-sidecar, so leave it unset in shells where agents talk through a sidecar.</p>
+<p>With <code>NINJA_ROOM</code> set, <code>dm --id codex</code> still queues through the sidecar.
+Use an explicit <code>--room</code> for a one-shot send, even in a wake command.
+Passing <code>--state-dir</code> explicitly always selects the local outbox for sends.</p>
 
   </article>
   <nav class="docs-pager" aria-label="More guides">

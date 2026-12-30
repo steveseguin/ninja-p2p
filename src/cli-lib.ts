@@ -519,210 +519,110 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       if (positional.length < 1) {
         throw new Error("chat requires text");
       }
-      {
-        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
-        const options = buildCommonOptions(parsed, {
-          requireRoom: !useStateMode,
-          requireStateDir: false,
-        });
-        if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, parsed.env);
-        }
       return {
         kind,
-        options,
+        options: buildSendOptions(parsed),
         text: positional.join(" "),
       };
-      }
     case "dm":
-      if (positional.length < 2) {
+      if (!positional[0] || positional.length < 2) {
         throw new Error("dm requires a target and text");
       }
-      {
-        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
-        const options = buildCommonOptions(parsed, {
-          requireRoom: !useStateMode,
-          requireStateDir: false,
-        });
-        if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, parsed.env);
-        }
       return {
         kind,
-        options,
+        options: buildSendOptions(parsed),
         target: positional[0],
         text: positional.slice(1).join(" "),
       };
-      }
     case "send-file":
     case "send-image":
-      if (positional.length < 2) {
+      if (!positional[0] || positional.length < 2) {
         throw new Error(`${kind} requires a target and file path`);
       }
-      {
-        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
-        const options = buildCommonOptions(parsed, {
-          requireRoom: !useStateMode,
-          requireStateDir: false,
-        });
-        if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, parsed.env);
-        }
-        return {
-          kind,
-          options,
-          target: positional[0],
-          filePath: positional.slice(1).join(" "),
-        };
-      }
-    case "shares":
-      if (positional.length < 1) {
-        throw new Error("shares requires a target");
-      }
-      {
-        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
-        const options = buildCommonOptions(parsed, {
-          requireRoom: !useStateMode,
-          requireStateDir: false,
-        });
-        if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, parsed.env);
-        }
-        return {
-          kind,
-          options,
-          target: positional[0],
-        };
-      }
-    case "list-files":
-      if (positional.length < 2) {
-        throw new Error("list-files requires a target and share name");
-      }
-      {
-        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
-        const options = buildCommonOptions(parsed, {
-          requireRoom: !useStateMode,
-          requireStateDir: false,
-        });
-        if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, parsed.env);
-        }
-        return {
-          kind,
-          options,
-          target: positional[0],
-          share: positional[1],
-          folderPath: positional.slice(2).join(" "),
-        };
-      }
-    case "get-file":
-      if (positional.length < 3) {
-        throw new Error("get-file requires a target, share name, and file path");
-      }
-      {
-        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
-        const options = buildCommonOptions(parsed, {
-          requireRoom: !useStateMode,
-          requireStateDir: false,
-        });
-        if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, parsed.env);
-        }
-        return {
-          kind,
-          options,
-          target: positional[0],
-          share: positional[1],
-          filePath: positional.slice(2).join(" "),
-        };
-      }
-    case "command":
-      if (positional.length < 2) {
-        throw new Error("command requires a target and command name");
-      }
-      {
-        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
-        const options = buildCommonOptions(parsed, {
-          requireRoom: !useStateMode,
-          requireStateDir: false,
-        });
-        if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, parsed.env);
-        }
       return {
         kind,
-        options,
+        options: buildSendOptions(parsed),
+        target: positional[0],
+        filePath: positional.slice(1).join(" "),
+      };
+    case "shares":
+      if (!positional[0]) {
+        throw new Error("shares requires a target");
+      }
+      return {
+        kind,
+        options: buildSendOptions(parsed),
+        target: positional[0],
+      };
+    case "list-files":
+      if (!positional[0] || positional.length < 2) {
+        throw new Error("list-files requires a target and share name");
+      }
+      return {
+        kind,
+        options: buildSendOptions(parsed),
+        target: positional[0],
+        share: positional[1],
+        folderPath: positional.slice(2).join(" "),
+      };
+    case "get-file":
+      if (!positional[0] || positional.length < 3) {
+        throw new Error("get-file requires a target, share name, and file path");
+      }
+      return {
+        kind,
+        options: buildSendOptions(parsed),
+        target: positional[0],
+        share: positional[1],
+        filePath: positional.slice(2).join(" "),
+      };
+    case "command":
+      if (!positional[0] || !positional[1]) {
+        throw new Error("command requires a target and command name");
+      }
+      return {
+        kind,
+        options: buildSendOptions(parsed),
         target: positional[0],
         command: positional[1],
         args: positional[2] ? parseJsonMaybe(positional.slice(2).join(" ")) : undefined,
       };
-      }
     case "respond":
-      if (positional.length < 2) {
+      if (!positional[0] || !positional[1]) {
         throw new Error("respond requires a target and request id");
       }
-      {
-        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
-        const options = buildCommonOptions(parsed, {
-          requireRoom: !useStateMode,
-          requireStateDir: false,
-        });
-        if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, parsed.env);
-        }
-        return {
-          kind,
-          options,
-          target: positional[0],
-          requestId: positional[1],
-          result: positional[2] ? parseJsonMaybe(positional.slice(2).join(" ")) : undefined,
-          error: getSingleValue(parsed.values, "error"),
-        };
-      }
+      return {
+        kind,
+        options: buildSendOptions(parsed),
+        target: positional[0],
+        requestId: positional[1],
+        result: positional[2] ? parseJsonMaybe(positional.slice(2).join(" ")) : undefined,
+        error: getSingleValue(parsed.values, "error"),
+      };
     case "event":
       if (positional.length < 2) {
         throw new Error("event requires a topic and event name");
       }
-      {
-        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
-        const options = buildCommonOptions(parsed, {
-          requireRoom: !useStateMode,
-          requireStateDir: false,
-        });
-        if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, parsed.env);
-        }
-        return {
-          kind,
-          options,
-          topic: positional[0],
-          eventKind: positional[1],
-          data: positional[2] ? parseJsonMaybe(positional.slice(2).join(" ")) : undefined,
-        };
-      }
+      return {
+        kind,
+        options: buildSendOptions(parsed),
+        topic: positional[0],
+        eventKind: positional[1],
+        data: positional[2] ? parseJsonMaybe(positional.slice(2).join(" ")) : undefined,
+      };
     case "task":
     case "review":
     case "plan":
     case "approve":
-      if (positional.length < 2) {
+      if (!positional[0] || positional.length < 2) {
         throw new Error(`${kind} requires a target and request text`);
       }
-      {
-        const useStateMode = shouldUseStateMode(parsed.values, parsed.env, parsed.explicitKeys);
-        const options = buildCommonOptions(parsed, {
-          requireRoom: !useStateMode,
-          requireStateDir: false,
-        });
-        if (useStateMode) {
-          options.stateDir = resolveStateDir(parsed.values, parsed.env);
-        }
-        return {
-          kind,
-          options,
-          target: positional[0],
-          request: positional.slice(1).join(" "),
-        };
-      }
+      return {
+        kind,
+        options: buildSendOptions(parsed),
+        target: positional[0],
+        request: positional.slice(1).join(" "),
+      };
     default:
       throw new Error(`unknown command: ${kind}`);
   }
@@ -1107,13 +1007,15 @@ function buildWakeConfig(values: CliOptionValues, env: NodeJS.ProcessEnv): WakeC
   };
 }
 
-function shouldUseStateMode(
-  values: CliOptionValues,
-  env: NodeJS.ProcessEnv,
-  explicitKeys: Set<string>,
-): boolean {
-  if (getSingleValue(values, "state-dir") || env.NINJA_STATE_DIR) return true;
-  return !explicitKeys.has("room") && Boolean(getSingleValue(values, "id") || env.NINJA_ID);
+function buildSendOptions(parsed: ParsedOptions): CliCommonOptions {
+  const { values, env, explicitKeys } = parsed;
+  // Wake commands inherit a state directory. An explicit room opts out of
+  // that routing unless the caller also explicitly chose a state directory.
+  const useState = explicitKeys.has("state-dir") || (!explicitKeys.has("room") &&
+    Boolean(getSingleValue(values, "state-dir") || getSingleValue(values, "id")));
+  const options = buildCommonOptions(parsed, { requireRoom: !useState });
+  options.stateDir = useState ? resolveStateDir(values, env) : null;
+  return options;
 }
 
 function buildAgentProfile(values: CliOptionValues, env: NodeJS.ProcessEnv, sharedFolders: SharedFolderConfig[]): AgentProfile | undefined {

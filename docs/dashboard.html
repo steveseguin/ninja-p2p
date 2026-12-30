@@ -200,10 +200,33 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .msg .meta{color:var(--fg2);font-size:12px;overflow-wrap:anywhere}
 
 /* Chat Input */
-#chat-bar{padding:10px 16px;border-top:1px solid var(--border);background:var(--bg2);display:flex;gap:8px;align-items:flex-end}
-#chat-bar input,#chat-bar textarea{flex:1;min-width:0}
-#chat-bar textarea{resize:none;line-height:1.4;min-height:34px;max-height:130px;overflow-y:auto}
-#chat-bar select{width:auto;min-width:120px;max-width:40%}
+#chat-bar{padding:10px 14px;border-top:1px solid var(--border);background:var(--bg2);display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.chat-tools,.chat-compose,.chat-file{display:flex;align-items:center;gap:7px;min-width:0}
+.chat-tools select{min-width:0;flex:1;max-width:50%;padding:5px;font-size:12px}
+.chat-tools button{font-size:12px;padding:5px 8px;white-space:nowrap}
+.chat-compose{align-items:flex-end}
+#chat-bar textarea{flex:1;min-width:0;resize:none;line-height:1.4;min-height:34px;max-height:130px;overflow-y:auto}
+#btn-attach{height:34px;width:34px;flex:none}
+#btn-attach svg{width:18px;height:18px}
+#btn-send{min-height:34px}
+#file-drafts{max-height:min(20vh,148px);overflow:auto;display:grid;gap:4px}
+#file-drafts:empty{display:none}
+#file-drafts:not(:empty)::after{content:'Available while connected';font-size:11px;color:var(--fg2)}
+.chat-file{border:1px solid var(--border);background:var(--bg);padding:6px 8px;border-radius:8px;max-width:100%;font-size:12px}
+.msg .chat-file{margin:6px 0;width:fit-content;background:var(--bg2)}
+.chat-file .file-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.chat-file small{display:block;color:var(--fg2);font-size:11px}
+.chat-file button,.chat-file a{flex:none;font-size:12px}
+.chat-file button{padding:5px 8px}
+.chat-file img{width:54px;height:46px;object-fit:contain;border-radius:4px;background:var(--bg3)}
+.msg .chat-file img{width:min(120px,25vw);height:84px}
+#drop-hint{position:fixed;inset:12px;pointer-events:none;z-index:100;place-items:center;border:2px dashed var(--accent);border-radius:12px;background:var(--accent-soft);color:var(--accent);font-size:18px;font-weight:600}
+#drop-hint:not([hidden]){display:grid}
+.chat-file .file-preview{padding:0;cursor:zoom-in;overflow:hidden;line-height:0;border:0}
+#image-view{margin:auto;border:none;background:transparent;max-width:96vw;max-height:94vh;cursor:zoom-out}
+#image-view::backdrop{background:rgba(0,0,0,.8)}
+#image-full{display:block;max-width:96vw;max-height:94vh;object-fit:contain}
+#image-view button{position:absolute;top:6px;right:6px;font-size:20px;padding:0 8px}
 
 /* Peer details panel */
 #details-panel{grid-area:details;min-width:0;min-height:0;padding:16px;border-left:1px solid var(--border);background:var(--bg2);font-size:12px;color:var(--fg2);overflow-y:auto;overflow-x:hidden}
@@ -272,18 +295,21 @@ details.asks summary:hover{color:var(--fg)}
   #sidebar{width:100%;border-right:none;border-bottom:1px solid var(--border)}
   #peer-section{flex:none;max-height:200px}
   #details-panel{border-left:0;border-bottom:1px solid var(--border);max-height:none}
+  #btn-jump-bottom{position:fixed;bottom:calc(var(--chat-height,124px) + 8px)}
   #main{overflow:visible}
   #feed{position:static}
-  #messages{position:static;overflow:visible;padding:12px 12px 124px}
-  #empty-state{position:static;padding:16px 12px 132px}
+  #messages{position:static;overflow:visible;padding:12px 12px calc(var(--chat-height,124px) + 12px)}
+  #empty-state{position:static;padding:16px 12px calc(var(--chat-height,124px) + 12px)}
   #chat-bar{position:fixed;z-index:10;left:0;right:0;bottom:0;box-shadow:0 -4px 16px rgba(0,0,0,.18)}
 }
 
 @media(max-width:600px){
-  #chat-bar{flex-wrap:wrap;align-items:stretch}
-  #chat-bar select{flex:1 1 140px;min-width:0;max-width:none}
-  #chat-bar input,#chat-bar textarea{flex:1 1 100%}
-  #chat-bar button{flex:1 1 100%}
+  #chat-bar{padding:8px}
+  .chat-tools{gap:4px}
+  .chat-tools button{padding:5px;font-size:11px}
+  .chat-compose textarea{font-size:16px}
+  #feed-toolbar{padding:6px 8px;gap:4px}
+  #inp-filter{flex:1;min-width:72px}
   .msg{grid-template-columns:minmax(0,1fr);gap:0}
   .msg .ts{line-height:1.4}
 }
@@ -361,7 +387,8 @@ details.asks summary:hover{color:var(--fg)}
     <button type="button" class="filter-pill active" data-filter="all" aria-pressed="true">All</button>
     <button type="button" class="filter-pill" data-filter="chat" aria-pressed="false">Chat</button>
     <button type="button" class="filter-pill" data-filter="direct" aria-pressed="false">Direct &amp; @</button>
-    <input id="inp-filter" type="search" placeholder="Filter messages…" autocomplete="off" aria-label="Filter messages">
+    <button type="button" class="filter-pill" data-filter="files" aria-pressed="false">Files</button>
+    <input id="inp-filter" type="search" placeholder="Filter" autocomplete="off" aria-label="Filter messages">
   </div>
   <div id="feed">
     <div id="messages" role="log" aria-live="polite" aria-label="Room messages"></div>
@@ -389,18 +416,33 @@ details.asks summary:hover{color:var(--fg)}
     </div>
   </div>
   <div id="chat-bar">
-    <select id="chat-target" aria-label="Send to">
-      <option value="">Broadcast</option>
-    </select>
-    <button type="button" id="btn-mic" title="Talk using browser speech-to-text (auto-sends when you pause)" aria-pressed="false">🎤 Talk</button>
-    <button type="button" id="btn-tts" title="Read incoming agent replies aloud using browser TTS" aria-pressed="false">🔇 TTS</button>
-    <button type="button" id="btn-notify" title="Show desktop notifications when a peer messages while this tab is hidden" aria-pressed="false">🔕 Alerts</button>
-    <textarea id="chat-input" rows="1" placeholder="Message the room (Shift+Enter for newline), or /help" autocomplete="off" aria-label="Message"></textarea>
-    <button class="primary" id="btn-send">Send</button>
+    <div class="chat-tools">
+      <select id="chat-target" aria-label="Send to">
+        <option value="">Broadcast</option>
+      </select>
+      <button type="button" id="btn-mic" title="Talk using browser speech-to-text (auto-sends when you pause)" aria-pressed="false">🎤 Talk</button>
+      <button type="button" id="btn-tts" title="Read incoming agent replies aloud using browser TTS" aria-pressed="false">🔇 TTS</button>
+      <button type="button" id="btn-notify" title="Show desktop notifications when a peer messages while this tab is hidden" aria-pressed="false">🔕 Alerts</button>
+    </div>
+    <div id="file-drafts" aria-live="polite"></div>
+    <div class="chat-compose">
+      <input type="file" id="chat-files" multiple hidden>
+      <button type="button" id="btn-attach" class="icon-btn" aria-label="Attach files" title="Attach files or drop them here">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 11.5 12 20a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8L15 6"/></svg>
+      </button>
+      <textarea id="chat-input" rows="1" placeholder="Message or /help" title="Shift+Enter for a new line" autocomplete="off" aria-label="Message"></textarea>
+      <button class="primary" id="btn-send">Send</button>
+    </div>
   </div>
 </main>
 
 <aside id="details-panel" aria-label="Peer details"></aside>
+
+<div id="drop-hint" hidden>Drop to attach to chat</div>
+<dialog id="image-view" aria-label="Image preview">
+  <img id="image-full" alt="">
+  <button type="button" aria-label="Close image">&times;</button>
+</dialog>
 
 <dialog id="pw-modal" class="pw-modal" aria-labelledby="pw-modal-title" aria-describedby="pw-modal-room">
   <div class="pw-modal-card">
@@ -446,7 +488,7 @@ details.asks summary:hover{color:var(--fg)}
   const TRANSFER_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
   const SHA256_PATTERN = /^[0-9a-f]{64}$/;
   const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-  let selectedPeer = ''; // empty = broadcast
+  let selectedPeer = ''; // Empty means broadcast. A null draft target needs a new selection.
   const pendingRequests = new Map(); // requestId -> {command,target,args}
   const incomingTransfers = new Map(); // transferId -> browser-side receive state
   const pendingUploads = new Map(); // transferId -> {name,target,timer}
@@ -724,6 +766,7 @@ details.asks summary:hover{color:var(--fg)}
   function messageMatchesFilter(msg, mode, query, ownName, ownStreamId) {
     const m = mode || 'all';
     if (m === 'chat' && msg.type !== 'chat') return false;
+    if (m === 'files' && !msg.attachments && !msg.downloadUrl) return false;
     if (m === 'direct') {
       if (msg.type !== 'chat') return false;
       const bodyLower = String(msg.body ?? '').toLowerCase();
@@ -738,7 +781,8 @@ details.asks summary:hover{color:var(--fg)}
     }
     const q = typeof query === 'string' ? query.trim().toLowerCase() : '';
     if (!q) return true;
-    const hay = (String(msg.sender ?? '') + ' ' + String(msg.body ?? '') + ' ' + String(msg.meta ?? '')).toLowerCase();
+    const hay = (String(msg.sender ?? '') + ' ' + String(msg.body ?? '') + ' ' + String(msg.meta ?? '') +
+      ' ' + (msg.download?.name || '') + ' ' + (msg.attachments || []).map(file => file.name).join(' ')).toLowerCase();
     return hay.includes(q);
   }
 
@@ -981,6 +1025,8 @@ details.asks summary:hover{color:var(--fg)}
     if (!key) return null;
 
     const knownKey = uuid ? getPeerKeyByUuid(uuid) : '';
+    // A peer can first appear under its connection UUID, before its announcement.
+    if (uuid && selectedPeer === uuid && key !== uuid) selectedPeer = key;
     if (uuid && streamId && knownKey && knownKey !== streamId && peers.has(knownKey)) {
       const existing = peers.get(knownKey);
       peers.delete(knownKey);
@@ -1010,7 +1056,248 @@ details.asks summary:hover{color:var(--fg)}
     return peers.get(key);
   }
 
-  // ── Message Display ────────────────────────────────────────────────────
+  // Chat attachments
+  // Dropping a file only stages it. The browser keeps the original until the
+  // owner stops sharing, clears the log, or disconnects.
+  const drafts = [];
+  const sharedFiles = new Map();
+  const pendingDownloads = [];
+  const CHAT_SHARE = 'chat';
+  const CHAT_SHARES = [{ name: CHAT_SHARE, description: 'Files shared in chat while connected' }];
+  const MAX_CHAT_FILES = 32;
+  const MAX_DRAFT_FILES = 8;
+
+  function canPreview(type) {
+    return /^image\/(png|jpeg|gif|webp|avif|bmp)$/i.test(type);
+  }
+
+  function fileRow(parent, file, url, action, onClick) {
+    const row = document.createElement('div');
+    row.className = 'chat-file';
+    if (url && canPreview(file.type)) {
+      const img = document.createElement('img');
+      img.alt = file.name;
+      img.src = url;
+      img.loading = 'lazy';
+      img.onerror = () => preview.remove();
+      const preview = document.createElement('button');
+      preview.type = 'button';
+      preview.className = 'file-preview';
+      preview.title = 'View image';
+      preview.appendChild(img);
+      preview.addEventListener('click', () => {
+        $('image-full').src = url;
+        $('image-full').alt = file.name;
+        $('image-view').showModal();
+      });
+      row.appendChild(preview);
+    }
+    const label = document.createElement('span');
+    label.className = 'file-name';
+    label.textContent = file.name;
+    const size = document.createElement('small');
+    size.textContent = formatBytes(file.size);
+    label.appendChild(size);
+    row.appendChild(label);
+    if (action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = action;
+      button.addEventListener('click', onClick);
+      row.appendChild(button);
+    }
+    if (parent) parent.appendChild(row);
+    return row;
+  }
+
+  function downloadRow(file, url) {
+    const row = fileRow(null, file, url);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name;
+    link.textContent = 'Download';
+    row.appendChild(link);
+    return row;
+  }
+
+  function findChatFile(sender, path) {
+    if (!path) return null;
+    for (const msg of messages) {
+      if (msg.session !== myStreamId || msg.senderId !== sender || !msg.attachments) continue;
+      const file = msg.attachments.find(f => f.path === path);
+      if (file) return file;
+    }
+    return null;
+  }
+
+  function removeDraft(item) {
+    const index = drafts.indexOf(item);
+    if (index < 0) return;
+    drafts.splice(index, 1);
+    item.row.remove();
+    if (item.url) URL.revokeObjectURL(item.url);
+  }
+
+  function stageFiles(files) {
+    for (const file of files) {
+      if (drafts.length >= MAX_DRAFT_FILES) {
+        addMessage('system', 'System', 'Attach up to ' + MAX_DRAFT_FILES + ' files per message.');
+        break;
+      }
+      if (file.size > MAX_BROWSER_SEND_SIZE) {
+        addMessage('system', 'System', file.name + ' is over 256 MiB. Use ninja-p2p seed for larger files.');
+        continue;
+      }
+      const item = { file, url: canPreview(file.type) ? URL.createObjectURL(file) : '' };
+      item.row = fileRow($('file-drafts'), file, item.url, 'Remove', () => removeDraft(item));
+      drafts.push(item);
+    }
+    chatInput.focus();
+  }
+
+  function stopSharing(path) {
+    const item = sharedFiles.get(path);
+    if (!item) return;
+    sharedFiles.delete(path);
+    if (item.url) URL.revokeObjectURL(item.url);
+    item.row.querySelector('.file-preview')?.remove();
+    const btn = item.row.querySelector('button');
+    btn.disabled = true;
+    btn.textContent = 'Stopped';
+  }
+
+  function releaseMessage(msg) {
+    if (msg.downloadUrl) URL.revokeObjectURL(msg.downloadUrl);
+    for (const file of msg.attachments || []) {
+      if (msg.self) stopSharing(file.path);
+      else if (file.downloadUrl) URL.revokeObjectURL(file.downloadUrl);
+    }
+  }
+
+  // Plain text keeps attachments usable in compact CLI inboxes and older clients.
+  function fileReferences(sender, files) {
+    return files.map(file => '[File] ' + file.name + ' (' + formatBytes(file.size) + ')\n' +
+      'ninja-p2p get-file --id YOUR_ID ' + sender + ' ' + CHAT_SHARE + ' ' + file.path).join('\n');
+  }
+
+  function chatAttachments(payload) {
+    const files = payload && payload.attachments;
+    if (!Array.isArray(files) || !files.length || files.length > MAX_DRAFT_FILES) return null;
+    return files.every(f => isRecord(f) && typeof f.path === 'string' && /^[a-f0-9]{16}$/.test(f.path)
+      && typeof f.name === 'string' && f.name.length <= 1024 && Number.isSafeInteger(f.size)
+      && f.size >= 0 && f.size <= MAX_BROWSER_SEND_SIZE)
+      ? files.map(({ name, path, size }) => ({ name, path, size })) : null;
+  }
+
+  function sendAttachments(target, message) {
+    const peer = target && peers.get(target);
+    if (target && (!peer?.connected || !peer.uuid || !peer.identity)) {
+      addMessage('system', 'System', 'Choose a connected peer for these files.');
+      return false;
+    }
+    if (sharedFiles.size + drafts.length > MAX_CHAT_FILES) {
+      addMessage('system', 'System', 'Stop sharing an older file first. You can share up to ' + MAX_CHAT_FILES + ' files.');
+      return false;
+    }
+    const files = drafts.map(({file}) => ({name: file.name, size: file.size, path: randomId()}));
+    const text = (message ? message + '\n' : '') + fileReferences(myStreamId, files);
+    if (!sendEnvelope('chat', { text, attachments: files }, target ? { to: target } : undefined)) return false;
+    for (const ref of files) {
+      const item = drafts.shift();
+      item.row.remove();
+      item.target = target;
+      item.uuid = peer && peer.uuid;
+      sharedFiles.set(ref.path, item);
+    }
+    addMessage('chat', myIdentity.name + (target ? ' → ' + target : ''), message, Date.now(), undefined,
+      {senderId: myStreamId, self: true, direct: Boolean(target), attachments: files});
+    return true;
+  }
+
+  function renderFiles(line, msg) {
+    for (const file of msg.attachments) {
+      if (msg.self) {
+        const item = sharedFiles.get(file.path);
+        item.row = fileRow(line, item.file, item.url, 'Stop sharing', () => stopSharing(file.path));
+      } else {
+        const row = fileRow(line, file, '', 'Get file', () => {
+          if (msg.session !== myStreamId || !peers.get(msg.senderId)?.connected) {
+            row.querySelector('small').textContent = 'Sender offline';
+            return;
+          }
+          const args = { share: CHAT_SHARE, path: file.path };
+          const sent = sendEnvelope('command', { command: 'get-file', args }, { to: msg.senderId });
+          row.querySelector('small').textContent = sent ? 'Requested' : 'Sender offline';
+        });
+        file.row = row;
+        if (file.size > MAX_BROWSER_RECEIVE_SIZE) {
+          row.querySelector('button').disabled = true;
+          row.querySelector('small').textContent += ' · Use CLI above 64 MiB';
+        }
+      }
+    }
+  }
+
+  function receiveChat(env, replay) {
+    const sender = env.from.streamId;
+    const files = chatAttachments(env.payload);
+    let text = env.payload?.text || env.payload?.message || JSON.stringify(env.payload);
+    if (files && typeof text === 'string') {
+      const refs = fileReferences(sender, files);
+      if (text.endsWith(refs)) text = text.slice(0, -refs.length).trimEnd();
+    }
+    addMessage('chat', env.from.name || sender, text, Number.isFinite(env.ts) ? env.ts : Date.now(),
+      replay ? 'earlier' : env.topic ? '[' + env.topic + ']' : undefined,
+      { senderId: sender, direct: Boolean(env.to), replay, attachments: files, session: files ? myStreamId : null });
+    if (!replay && text && shouldSpeakMessage(env, myStreamId, ttsEnabled)) speakIncomingReply(env.from.name || sender, text);
+  }
+
+  function handleFileRequest(env, uuid) {
+    const { command, args } = env.payload || {};
+    if (!['shares', 'list-files', 'get-file'].includes(command) || env.to !== myStreamId) return false;
+    const sender = env.from.streamId;
+    if (!uuid || !readyUuids.has(uuid) || peers.get(sender)?.uuid !== uuid || !env.id || !firstSighting(env.id)) return true;
+    const reply = (result, error) => sendEnvelope('command_response', {
+      requestId: env.id, ok: !error, result, error
+    }, { to: sender });
+    // A reused stream name must not give a replacement connection access to a DM.
+    const visible = item => item && (!item.target || (item.target === sender && item.uuid === uuid));
+    if (command === 'shares') {
+      reply({ shares: CHAT_SHARES });
+    } else if (args?.share !== CHAT_SHARE) {
+      reply(null, 'Unknown share');
+    } else if (command === 'list-files') {
+      if (args.path) { reply(null, 'Chat files have no subfolders'); return true; }
+      const entries = [];
+      for (const [path, item] of sharedFiles) {
+        if (visible(item)) entries.push({name: item.file.name, path, size: item.file.size, type: 'file'});
+      }
+      reply({share: CHAT_SHARE, path: '', entries, truncated: false});
+    } else {
+      // Several agents can request the same attachment at once. Serialize
+      // reads so only one full file is in memory, and recheck access on start.
+      const path = args.path;
+      const serve = () => {
+        if (peers.get(sender)?.uuid !== uuid || !readyUuids.has(uuid)) return;
+        const item = sharedFiles.get(path);
+        if (!visible(item)) {
+          reply(null, 'This file is no longer available.');
+          return;
+        }
+        const file = item.file;
+        const result = { share: CHAT_SHARE, path, name: file.name, size: file.size,
+          transferKind: file.type.startsWith('image/') ? 'image' : 'file' };
+        if (reply(result)) void sendFileToPeer(sender, file, path);
+      };
+      if (!visible(sharedFiles.get(path))) reply(null, 'This file is no longer available.');
+      else if (!uploadInProgress) serve();
+      else if (pendingDownloads.length < 8) pendingDownloads.push(serve);
+      else reply(null, 'Transfer queue full. Try again shortly.');
+    }
+    return true;
+  }
+
+  // Message display
   function addMessage(type, sender, body, ts, meta, extra) {
     const msg = Object.assign({ type, sender, body, ts: ts || Date.now(), meta }, extra || {});
     // Replayed history can arrive after newer messages; keep the log in time order.
@@ -1021,9 +1308,10 @@ details.asks summary:hover{color:var(--fg)}
     messages.splice(index, 0, msg);
     renderMessage(msg, messagesEl.children[index] || null);
     if (messages.length > MAX_MESSAGES) {
-      const removed = messages.shift();
-      if (removed && removed.downloadUrl) URL.revokeObjectURL(removed.downloadUrl);
-      messagesEl.firstElementChild?.remove();
+      // Keep the owner's Stop sharing controls reachable even in a busy room.
+      const oldest = messages.findIndex(m => !m.self || !m.attachments?.some(f => sharedFiles.has(f.path)));
+      releaseMessage(messages.splice(oldest, 1)[0]);
+      messagesEl.children[oldest]?.remove();
     }
   }
 
@@ -1088,12 +1376,31 @@ details.asks summary:hover{color:var(--fg)}
 
   function clearMessages() {
     for (const msg of messages) {
-      if (msg.downloadUrl) URL.revokeObjectURL(msg.downloadUrl);
+      releaseMessage(msg);
     }
     messages.length = 0;
     messagesEl.innerHTML = '';
     seenMessageIds.clear();
     clearUnreadBadge();
+  }
+
+  // On small screens the whole page scrolls. Keep the initial history in view
+  // until the reader moves up, including when replay inserts older messages.
+  const mobileChat = window.matchMedia('(max-width:900px)');
+  let followLatest = true;
+  function chatScroller() {
+    return mobileChat.matches ? document.scrollingElement : messagesEl;
+  }
+  function scrollToLatest() {
+    const el = chatScroller();
+    el.scrollTop = el.scrollHeight;
+    followLatest = true;
+    btnJumpBottom.hidden = true;
+  }
+  function trackChatScroll() {
+    const el = chatScroller();
+    followLatest = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    if (followLatest) btnJumpBottom.hidden = true;
   }
 
   function renderMessage(msg, before) {
@@ -1115,7 +1422,6 @@ details.asks summary:hover{color:var(--fg)}
         senderEl.addEventListener('click', () => {
           if (!peers.has(msg.senderId)) return;
           selectedPeer = selectedPeer === msg.senderId ? '' : msg.senderId;
-          chatTarget.value = selectedPeer;
           renderPeers();
           renderDetails();
         });
@@ -1148,27 +1454,18 @@ details.asks summary:hover{color:var(--fg)}
       updateDocumentTitle();
       maybeSendDesktopNotification(msg.sender, msg.body);
     }
-    if (msg.downloadUrl) {
-      const link = document.createElement('a');
-      link.href = msg.downloadUrl;
-      link.download = msg.downloadName || 'download';
-      link.textContent = ' download';
-      link.className = 'meta';
-      div.querySelector('.line').appendChild(link);
-    }
-    // Follow new messages only when the reader is already at the bottom.
-    const pinned = !before && messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 48;
+    if (msg.attachments) renderFiles(div.querySelector('.line'), msg);
+    if (msg.downloadUrl) div.querySelector('.line').appendChild(downloadRow(msg.download, msg.downloadUrl));
     messagesEl.insertBefore(div, before || null);
-    if (pinned) {
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-      btnJumpBottom.hidden = true;
-    } else if (!before) {
-      btnJumpBottom.hidden = false;
-    }
+    if (followLatest) scrollToLatest();
+    else if (!before) btnJumpBottom.hidden = false;
   }
 
   // ── Peer List ──────────────────────────────────────────────────────────
+  let workExpiryTimer;
   function renderPeers() {
+    clearTimeout(workExpiryTimer);
+    let nextExpiry = Infinity;
     const focusedSid = document.activeElement && document.activeElement.classList.contains('peer-item')
       ? document.activeElement.dataset.sid : '';
     const now = Date.now();
@@ -1185,7 +1482,9 @@ details.asks summary:hover{color:var(--fg)}
     peerCountEl.textContent = offlineCount > 0 ? onlineCount + '/' + sortedPeers.length : String(onlineCount);
     btnClearOffline.hidden = offlineCount === 0;
     // Update chat target dropdown
-    const curVal = chatTarget.value;
+    if (selectedPeer && !peers.has(selectedPeer)) {
+      selectedPeer = chatInput.value.trim() || drafts.length || micActive ? null : '';
+    }
     chatTarget.innerHTML = '<option value="">Broadcast</option>';
 
     for (const [sid, p] of sortedPeers) {
@@ -1200,6 +1499,7 @@ details.asks summary:hover{color:var(--fg)}
       const role = p.identity?.role || 'unknown';
       const work = p.work || null;
       const expired = work ? isWorkExpired(work, now) : false;
+      if (work?.ttlSec && !expired) nextExpiry = Math.min(nextExpiry, work.updatedAt + work.ttlSec * 1000);
       const peerConflicts = conflictsByPeer.get(sid) || [];
       const workSummary = work ? (work.lane || work.task || work.repo || '') : '';
       const workBadges = [];
@@ -1227,7 +1527,6 @@ details.asks summary:hover{color:var(--fg)}
         </span>`;
       div.addEventListener('click', () => {
         selectedPeer = selectedPeer === sid ? '' : sid;
-        chatTarget.value = selectedPeer;
         renderPeers();
         renderDetails();
       });
@@ -1239,8 +1538,21 @@ details.asks summary:hover{color:var(--fg)}
       opt.textContent = name;
       chatTarget.appendChild(opt);
     }
-    chatTarget.value = curVal || '';
-    if (micActive && voiceTarget !== null && voiceTarget !== chatTarget.value) {
+    // Even an idle room needs to drop conflicts when a work claim expires.
+    if (Number.isFinite(nextExpiry)) {
+      workExpiryTimer = setTimeout(() => {
+        renderPeers();
+        if (selectedPeer) renderDetails();
+      }, Math.min(2147483647, nextExpiry - Date.now() + 1));
+    }
+    if (selectedPeer === null) {
+      const prompt = new Option('Choose recipient', '', false, true);
+      prompt.disabled = true;
+      chatTarget.add(prompt);
+    } else {
+      chatTarget.value = selectedPeer;
+    }
+    if (micActive && voiceTarget !== selectedPeer) {
       // A pending utterance belongs to the previous recipient. Keep it for manual review.
       if (!chatInput.value) chatInput.value = mergeTranscriptSegments(committedTranscript, interimTranscript);
       resetSpokenBuffer(true);
@@ -1339,7 +1651,7 @@ details.asks summary:hover{color:var(--fg)}
     ).join(' ');
     const shareEntries = (shareBrowser.entries || []).map((entry) =>
       '<div class="share-entry">' +
-        '<div class="path">' + escHtml(entry.path) + '</div>' +
+        '<div class="path" title="' + escHtml(entry.path) + '">' + escHtml(shareBrowser.share === CHAT_SHARE && entry.name ? entry.name : entry.path) + '</div>' +
         '<div class="meta">' + escHtml(entry.type === 'dir' ? 'folder' : fmtBytes(entry.size)) + '</div>' +
         (entry.type === 'dir'
           ? '<button type="button" data-share-open="' + escHtml(entry.path) + '">Open</button>'
@@ -1578,6 +1890,14 @@ details.asks summary:hover{color:var(--fg)}
       return true;
     }
 
+    if (pending?.command === 'get-file' && pending.args?.share === CHAT_SHARE && pending.target === env.from.streamId) {
+      const file = findChatFile(pending.target, pending.args.path);
+      if (file && !file.downloadUrl) {
+        if (!payload.ok) file.row.querySelector('small').textContent = textOr(payload.error, 'Unavailable');
+        return true;
+      }
+    }
+
     if (pending && pending.command === 'get-file' && payload.ok && result && result.name) {
       addMessage('command_response', env.from.name || env.from.streamId, 'sending ' + result.name + ' from ' + result.share + '/' + result.path, env.ts);
       return true;
@@ -1606,6 +1926,7 @@ details.asks summary:hover{color:var(--fg)}
 
       const transfer = {
         from: env.from,
+        chatPath: payload.chatPath,
         name: payload.name,
         mimeType: payload.mimeType,
         transferKind: payload.kind,
@@ -1620,7 +1941,9 @@ details.asks summary:hover{color:var(--fg)}
       };
       incomingTransfers.set(payload.transferId, transfer);
       armIncomingTransferTimeout(payload.transferId, transfer);
-      addMessage('event', env.from.name || env.from.streamId, 'sending ' + payload.name, env.ts, payload.kind);
+      const ref = findChatFile(env.from.streamId, payload.chatPath);
+      if (ref && !ref.downloadUrl) ref.row.querySelector('small').textContent = 'Receiving';
+      else addMessage('event', env.from.name || env.from.streamId, 'sending ' + payload.name, env.ts, payload.kind);
     } catch (err) {
       rejectIncomingTransfer(env, payload.transferId, err);
     }
@@ -1678,6 +2001,7 @@ details.asks summary:hover{color:var(--fg)}
 
       const bytes = concatBytes(transfer.parts, transfer.size);
       const sha = await sha256Hex(bytes);
+      if (incomingTransfers.get(payload.transferId) !== transfer) return true;
       if (transfer.sha256 && sha !== transfer.sha256) {
         throw new Error('file checksum mismatch');
       }
@@ -1697,14 +2021,18 @@ details.asks summary:hover{color:var(--fg)}
         sha256: sha
       }, { to: env.from.streamId });
 
-      addMessage(
-        'event',
-        env.from.name || env.from.streamId,
-        'received ' + transfer.name,
-        env.ts,
-        transfer.transferKind + ' ready',
-        { downloadUrl: url, downloadName: transfer.name },
-      );
+      const download = {name: transfer.name, type: blob.type, size: blob.size};
+      const ref = findChatFile(env.from.streamId, transfer.chatPath);
+      if (ref && !ref.downloadUrl && ref.name === download.name && ref.size === download.size) {
+        ref.downloadUrl = url;
+        ref.row.replaceWith(downloadRow(download, url));
+        ref.row = null;
+        if (followLatest) scrollToLatest();
+      } else {
+        addMessage('event', env.from.name || env.from.streamId,
+          transfer.transferKind === 'image' ? 'sent an image' : 'sent a file',
+          env.ts, undefined, { downloadUrl: url, download, senderId: env.from.streamId });
+      }
     } catch (err) {
       sendEnvelope('file_ack', {
         transferId: payload.transferId,
@@ -1714,7 +2042,7 @@ details.asks summary:hover{color:var(--fg)}
       addMessage('system', 'System', 'File receive failed: ' + (err && err.message ? err.message : String(err)), Date.now());
     } finally {
       clearTimeout(transfer.timer);
-      incomingTransfers.delete(payload.transferId);
+      if (incomingTransfers.get(payload.transferId) === transfer) incomingTransfers.delete(payload.transferId);
     }
 
     return true;
@@ -1844,7 +2172,7 @@ details.asks summary:hover{color:var(--fg)}
       sdk.addEventListener('peerConnected', (e) => {
         if (sdk !== connectionSdk) return;
         const uuid = e.detail?.uuid || 'unknown';
-        const sid = e.detail?.streamID || uuid;
+        const sid = e.detail?.streamID || getPeerKeyByUuid(uuid) || uuid;
         upsertPeer(sid, uuid, null);
         renderPeers();
       });
@@ -1860,6 +2188,7 @@ details.asks summary:hover{color:var(--fg)}
           version: DASHBOARD_VERSION,
           topics: ['events', 'bots', 'support'],
           agent: {
+            shares: CHAT_SHARES,
             runtime: 'dashboard-ui',
             summary: 'Browser operator console for room chat, bot inspection, shared-folder browsing, and checked file transfers',
             can: ['chat', 'direct-message', 'command', 'operator', 'browse-shares', 'send-file', 'receive-file'],
@@ -1895,7 +2224,13 @@ details.asks summary:hover{color:var(--fg)}
           }
         }
         // Update peer info
+        const previousSelection = selectedPeer;
         upsertPeer(sender, uuid, env.from);
+        if (previousSelection !== selectedPeer && env.type !== 'announce' && env.type !== 'skill_update') {
+          renderPeers();
+          renderDetails();
+        }
+        if (env.type === 'command' && handleFileRequest(env, uuid)) return;
         if (['chat', 'event', 'command', 'command_response'].includes(env.type)) firstSighting(env.id);
 
         switch (env.type) {
@@ -1950,15 +2285,7 @@ details.asks summary:hover{color:var(--fg)}
           }
           case 'chat': {
             clearRemoteVoicePreview(sender);
-            const chatText = env.payload?.text || env.payload?.message || JSON.stringify(env.payload);
-            addMessage('chat', env.from.name || sender,
-              chatText,
-              env.ts,
-              env.topic ? '[' + env.topic + ']' : undefined,
-              { senderId: sender, direct: Boolean(env.to) });
-            if (shouldSpeakMessage(env, myStreamId, ttsEnabled)) {
-              speakIncomingReply(env.from.name || sender, chatText);
-            }
+            receiveChat(env, false);
             break;
           }
           case 'event':
@@ -2012,6 +2339,10 @@ details.asks summary:hover{color:var(--fg)}
             if (orig.to && orig.to !== myStreamId) break;
             if (!['chat', 'event', 'command', 'command_response'].includes(orig.type)) break;
             if (!firstSighting(orig.id)) break;
+            if (orig.type === 'chat') {
+              receiveChat(orig, true);
+              break;
+            }
             addMessage(orig.type, (orig.from.name || orig.from.streamId || 'replay'),
               orig.payload?.text || orig.payload?.message || JSON.stringify(orig.payload),
               Number.isFinite(orig.ts) ? orig.ts : Date.now(),
@@ -2115,6 +2446,7 @@ details.asks summary:hover{color:var(--fg)}
       inpRoom.disabled = true;
       inpPassword.disabled = true;
 
+      followLatest = true;
       addMessage('system', 'System', 'Connected to room: ' + room, Date.now());
 
       // Request history from any peers
@@ -2150,6 +2482,7 @@ details.asks summary:hover{color:var(--fg)}
       }
       readyUuids.clear();
       peers.clear();
+      peerUuidToStream.clear();
       renderPeers();
       renderDetails();
       statusEl.textContent = 'Could not connect: ' + (err && err.message ? err.message : String(err));
@@ -2168,12 +2501,16 @@ details.asks summary:hover{color:var(--fg)}
       try { oldSdk.leaveRoom(); } catch(e) {}
       try { oldSdk.disconnect(); } catch(e) {}
     }
+    pendingDownloads.length = 0;
+    for (const path of sharedFiles.keys()) stopSharing(path);
+    for (const draft of drafts.slice()) removeDraft(draft);
     for (const upload of pendingUploads.values()) clearTimeout(upload.timer);
     pendingUploads.clear();
     for (const transfer of incomingTransfers.values()) clearTimeout(transfer.timer);
     incomingTransfers.clear();
     readyUuids.clear();
     peers.clear();
+    peerUuidToStream.clear();
     pendingRequests.clear();
     dot.classList.remove('on');
     statusEl.textContent = 'Disconnected';
@@ -2187,10 +2524,36 @@ details.asks summary:hover{color:var(--fg)}
   }
 
   // ── Chat Commands ──────────────────────────────────────────────────────
-  function handleInput() {
+  function handleInput(includeFiles = false) {
     const text = chatInput.value.trim();
-    if (!text) return;
+    const withFiles = includeFiles && drafts.length > 0;
+    if (!text && !withFiles) return;
     if (voiceInComposer) resetSpokenBuffer();
+    if (!text.startsWith('/') || /^\/dm(?:\s|$)/i.test(text)) {
+      if (!connected) { addMessage('system', 'System', 'Not connected', Date.now()); return; }
+      let target = selectedPeer;
+      let message = text;
+      if (text.startsWith('/')) {
+        const dm = text.match(/^\/dm\s+(\S+)\s+([\s\S]+)$/i);
+        if (!dm) { addMessage('system', 'System', 'Usage: /dm <peer_stream_id> <message>', Date.now()); return; }
+        target = dm[1];
+        message = dm[2];
+      }
+      const peer = target && peers.get(target);
+      if (target === null || (peer && peer.uuid === target && !peer.identity)) {
+        addMessage('system', 'System', 'Choose a recipient once the peer is identified.', Date.now());
+        return;
+      }
+      if (withFiles) {
+        if (!sendAttachments(target, message)) return;
+      } else {
+        if (!sendEnvelope('chat', { text: message }, target ? { to: target } : undefined)) return;
+        addMessage('chat', myIdentity.name + (target ? ' → ' + target : ''), message, Date.now(), undefined, { senderId: myStreamId, self: true, direct: Boolean(target) });
+      }
+      chatInput.value = '';
+      resizeChatInput();
+      return;
+    }
     chatInput.value = '';
     resizeChatInput();
 
@@ -2237,14 +2600,6 @@ details.asks summary:hover{color:var(--fg)}
         case 'clear':
           clearMessages();
           return;
-        case 'dm': {
-          if (parts.length < 3) { addMessage('system', 'System', 'Usage: /dm <peer_stream_id> <message>', Date.now()); return; }
-          const target = parts[1];
-          const msg = parts.slice(2).join(' ');
-          sendEnvelope('chat', { text: msg }, { to: target });
-          addMessage('chat', myIdentity.name + ' → ' + target, msg, Date.now(), undefined, { senderId: myStreamId, self: true, direct: true });
-          return;
-        }
         case 'cmd': {
           const target = parts[1] || selectedPeer;
           if (!target || parts.length < 3) {
@@ -2334,12 +2689,6 @@ details.asks summary:hover{color:var(--fg)}
           return;
       }
     }
-
-    // Regular chat message
-    if (!connected) { addMessage('system', 'System', 'Not connected', Date.now()); return; }
-    const broadcastTarget = chatTarget.value || null;
-    sendEnvelope('chat', { text: text }, broadcastTarget ? { to: broadcastTarget } : undefined);
-    addMessage('chat', myIdentity.name + (broadcastTarget ? ' → ' + broadcastTarget : ''), text, Date.now(), undefined, { senderId: myStreamId, self: true, direct: Boolean(broadcastTarget) });
   }
 
   // Matches the CLI's default. The receiver rebuilds the file by appending
@@ -2359,7 +2708,7 @@ details.asks summary:hover{color:var(--fg)}
    * Send a local file to a peer using the same offer/chunk/complete protocol
    * the CLI speaks, so it lands in that peer's downloads folder.
    */
-  async function sendFileToPeer(target, file) {
+  async function sendFileToPeer(target, file, sharedPath) {
     if (!sdk || !connected) {
       setUploadStatus('Not connected.');
       return;
@@ -2369,6 +2718,11 @@ details.asks summary:hover{color:var(--fg)}
       return;
     }
 
+    // Never resume a requested download into a new room or a replacement peer.
+    const session = sdk;
+    const recipient = peers.get(target)?.uuid;
+    const delivery = { to: target, valid: () => sdk === session && peers.get(target)?.uuid === recipient &&
+      (!sharedPath || sharedFiles.get(sharedPath)?.file === file) };
     uploadInProgress = true;
     let transferId = '';
     try {
@@ -2381,6 +2735,7 @@ details.asks summary:hover{color:var(--fg)}
       setUploadStatus('Reading ' + file.name + '...');
       const bytes = new Uint8Array(await file.arrayBuffer());
       const sha256 = await sha256Hex(bytes);
+      if (!delivery.valid()) throw new Error('File is no longer shared with this peer.');
       transferId = randomId();
       const totalChunks = bytes.length === 0 ? 0 : Math.ceil(bytes.length / UPLOAD_CHUNK_SIZE);
       const kind = (file.type || '').startsWith('image/') ? 'image' : 'file';
@@ -2389,6 +2744,7 @@ details.asks summary:hover{color:var(--fg)}
       pendingUploads.set(transferId, upload);
 
       await sendEnvelopeReliably('file_offer', {
+        chatPath: sharedPath,
         transferId: transferId,
         name: file.name,
         mimeType: file.type || 'application/octet-stream',
@@ -2397,7 +2753,7 @@ details.asks summary:hover{color:var(--fg)}
         sha256: sha256,
         chunkSize: UPLOAD_CHUNK_SIZE,
         totalChunks: totalChunks
-      }, { to: target });
+      }, delivery);
 
       for (let index = 0; index < totalChunks; index += 1) {
         if (upload.failed) throw new Error(upload.failed);
@@ -2408,7 +2764,7 @@ details.asks summary:hover{color:var(--fg)}
           index: index,
           totalChunks: totalChunks,
           data: bytesToBase64(slice)
-        }, { to: target });
+        }, delivery);
 
         // Older SDK builds do not expose bufferedAmount. Keep a small pacing
         // fallback there; current builds are governed by the actual queue.
@@ -2431,7 +2787,7 @@ details.asks summary:hover{color:var(--fg)}
         totalChunks: totalChunks,
         size: bytes.length,
         sha256: sha256
-      }, { to: target });
+      }, delivery);
 
       setUploadStatus('Sent ' + file.name + ' (' + formatBytes(bytes.length) + '), waiting for confirmation...');
       addMessage('event', 'You', 'sent ' + file.name + ' to ' + target, Date.now(), kind);
@@ -2441,9 +2797,13 @@ details.asks summary:hover{color:var(--fg)}
         clearTimeout(pending.timer);
         pendingUploads.delete(transferId);
       }
-      setUploadStatus('Upload failed: ' + err.message);
+      if (sdk === session) {
+        setUploadStatus('Upload failed: ' + err.message);
+        if (sharedPath) addMessage('system', 'System', 'Could not send ' + file.name + ': ' + err.message);
+      }
     } finally {
       uploadInProgress = false;
+      while (!uploadInProgress && pendingDownloads.length) pendingDownloads.shift()();
     }
   }
 
@@ -2519,6 +2879,7 @@ details.asks summary:hover{color:var(--fg)}
     for (;;) {
       if (!sdk || !connected) throw new Error('disconnected during upload');
       await waitForUploadCapacity(opts && opts.to, deadline);
+      if (!opts.valid()) throw new Error('File is no longer shared with this peer.');
       if (sendCreatedEnvelope(env, opts, false)) return;
       if (Date.now() >= deadline) {
         throw new Error('peer did not accept ' + type + ' within ' + (UPLOAD_SEND_TIMEOUT_MS / 1000) + 's');
@@ -2722,7 +3083,7 @@ details.asks summary:hover{color:var(--fg)}
 
     rec.onstart = () => {
       if (recognition !== rec) return;
-      voiceTarget = chatTarget.value;
+      voiceTarget = selectedPeer;
       flushedResultCount = 0;
       lastResultCount = 0;
     };
@@ -2816,6 +3177,60 @@ details.asks summary:hover{color:var(--fg)}
   updateNotifyButton();
 
   // ── Event Bindings ─────────────────────────────────────────────────────
+  // Let the user review local files and the recipient before pressing Send.
+  $('btn-attach').addEventListener('click', () => $('chat-files').click());
+  $('chat-files').addEventListener('change', e => {
+    stageFiles(e.target.files);
+    e.target.value = '';
+  });
+  chatInput.addEventListener('paste', e => {
+    if (!e.clipboardData?.files.length) return;
+    e.preventDefault();
+    stageFiles(e.clipboardData.files);
+  });
+  const dropHint = $('drop-hint');
+  function isFileDrag(e) {
+    if (e.target.id === 'upload-file') return false;
+    return e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes('text/uri-list');
+  }
+  document.addEventListener('dragover', e => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    dropHint.hidden = false;
+  });
+  document.addEventListener('dragleave', e => {
+    if (!e.relatedTarget) dropHint.hidden = true;
+  });
+  document.addEventListener('drop', e => {
+    dropHint.hidden = true;
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    if (document.querySelector('dialog[open]')) return;
+    const url = e.dataTransfer.getData('text/uri-list').split(/\r?\n/).find(line => /^https?:\/\/\S+$/i.test(line));
+    if (url) {
+      chatInput.value += (chatInput.value ? '\n' : '') + url;
+      resizeChatInput();
+      chatInput.focus();
+    } else if (e.dataTransfer.files.length) {
+      stageFiles(e.dataTransfer.files);
+    }
+  });
+  $('image-view').addEventListener('click', () => $('image-view').close());
+  $('image-view').addEventListener('close', () => $('image-full').removeAttribute('src'));
+  const chatBar = $('chat-bar');
+  const sizeComposer = () => {
+    document.documentElement.style.setProperty('--chat-height', chatBar.offsetHeight + 'px');
+    if (connected && followLatest) scrollToLatest();
+  };
+  sizeComposer();
+  if (window.ResizeObserver) {
+    const resize = new ResizeObserver(sizeComposer);
+    resize.observe(chatBar);
+    resize.observe($('sidebar'));
+    resize.observe($('details-panel'));
+  }
+
   btnConnect.addEventListener('click', () => doConnect());
   btnDisconnect.addEventListener('click', doDisconnect);
   chkRememberPassword.addEventListener('change', () => {
@@ -2856,7 +3271,7 @@ details.asks summary:hover{color:var(--fg)}
       }
     });
   });
-  btnSend.addEventListener('click', () => { stopSpeaking(); handleInput(); });
+  btnSend.addEventListener('click', () => { stopSpeaking(); handleInput(true); });
   btnMic.addEventListener('click', () => {
     if (micActive) {
       flushSpokenMessage();
@@ -2900,7 +3315,7 @@ details.asks summary:hover{color:var(--fg)}
   btnVoiceClear.addEventListener('click', clearSpokenBuffer);
   chatInput.addEventListener('input', resizeChatInput);
   chatInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); stopSpeaking(); handleInput(); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); stopSpeaking(); handleInput(true); }
     if (e.key === 'Escape' && micActive) { e.preventDefault(); stopMic(); }
   });
   chatTarget.addEventListener('change', () => { selectedPeer = chatTarget.value; renderPeers(); renderDetails(); });
@@ -2908,21 +3323,19 @@ details.asks summary:hover{color:var(--fg)}
     for (const [sid, p] of Array.from(peers.entries())) {
       if (!p.connected) {
         peers.delete(sid);
-        if (selectedPeer === sid) { selectedPeer = ''; chatTarget.value = ''; }
       }
     }
     renderPeers();
     renderDetails();
   });
-  btnJumpBottom.addEventListener('click', () => {
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-    btnJumpBottom.hidden = true;
-  });
+  btnJumpBottom.addEventListener('click', scrollToLatest);
   messagesEl.addEventListener('scroll', () => {
-    if (messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 48) {
-      btnJumpBottom.hidden = true;
-    }
+    if (!mobileChat.matches) trackChatScroll();
   });
+  window.addEventListener('scroll', () => {
+    if (mobileChat.matches) trackChatScroll();
+  });
+
   feedToolbar.addEventListener('click', (e) => {
     const btn = e.target && e.target.closest ? e.target.closest('.filter-pill') : null;
     if (!btn) return;

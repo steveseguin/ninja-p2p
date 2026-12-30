@@ -61,6 +61,10 @@ transport accepts them. Check that the destination stream ID is correct and
 that both peers use the same room and password. Reconnects retry queued work;
 one blocked destination does not block another destination's direct messages.
 
+If `status` or `notify` shows `queuedForOtherRooms`, restart the sidecar in
+the original room to resume that work. Use a separate ID or state directory
+for each room. Work queued before the first start goes to the first room.
+
 Transport acceptance is not remote receipt or execution. Look for an `ack` or
 `command_response` when the task needs confirmation. A crash between acceptance
 and removal of a disk record can resend its existing ID; handlers should tolerate

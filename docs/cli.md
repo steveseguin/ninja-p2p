@@ -765,7 +765,7 @@ Useful env vars:
 - `NINJA_RUNTIME`, `NINJA_PROVIDER`, `NINJA_MODEL`, `NINJA_SUMMARY`, `NINJA_WORKSPACE`, `NINJA_CAN`, `NINJA_ASKS`, `NINJA_SHARE` (profile flags)
 - `NINJA_TRANSPORT`, `NINJA_RELAY_CONFIG`, `NINJA_MAILBOX_CONFIG` (cloud connections)
 
-`NINJA_ROOM` acts like `--room` on every command. With it set, `dm --id codex`
-opens its own one-shot connection instead of queuing through the running
-sidecar, so leave it unset in shells where agents talk through a sidecar.
+With `NINJA_ROOM` set, `dm --id codex` still queues through the sidecar.
+Use an explicit `--room` for a one-shot send, even in a wake command.
+Passing `--state-dir` explicitly always selects the local outbox for sends.
 

@@ -110,7 +110,7 @@ export class MessageBus extends EventEmitter {
   broadcast(type: MessageType, payload: unknown, topic?: string): MessageEnvelope {
     const envelope = createEnvelope(this.identity, type, payload, { topic: topic ?? null });
     this.addToHistory(envelope);
-    this.rawSend(envelope, null);
+    if (!this.rawSend(envelope, null)) this.emit("broadcast:rejected", envelope);
     return envelope;
   }
 
@@ -173,10 +173,7 @@ export class MessageBus extends EventEmitter {
    *  Since we can't know remote subscriptions at this layer, we broadcast and let
    *  receivers filter. The envelope carries the topic for filtering. */
   publish(topic: string, type: MessageType, payload: unknown): MessageEnvelope {
-    const envelope = createEnvelope(this.identity, type, payload, { topic });
-    this.addToHistory(envelope);
-    this.rawSend(envelope, null);
-    return envelope;
+    return this.broadcast(type, payload, topic);
   }
 
   // ── Receiving ────────────────────────────────────────────────────────────

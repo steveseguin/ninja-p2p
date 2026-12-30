@@ -578,6 +578,8 @@ export class VDOBridge extends EventEmitter {
     return this.getTransport() === "http" ? null : this.sdk;
   }
 
+  getRoom(): string { return this.options.room; }
+
   getTransport(): "webrtc" | "http" { return this.options.transport ?? "webrtc"; }
 
   // ── SDK Event Wiring ─────────────────────────────────────────────────────

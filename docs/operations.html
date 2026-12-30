@@ -205,6 +205,9 @@ pruning them removes evidence from the receipt lookup below.</p>
 transport accepts them. Check that the destination stream ID is correct and
 that both peers use the same room and password. Reconnects retry queued work;
 one blocked destination does not block another destination&#39;s direct messages.</p>
+<p>If <code>status</code> or <code>notify</code> shows <code>queuedForOtherRooms</code>, restart the sidecar in
+the original room to resume that work. Use a separate ID or state directory
+for each room. Work queued before the first start goes to the first room.</p>
 <p>Transport acceptance is not remote receipt or execution. Look for an <code>ack</code> or
 <code>command_response</code> when the task needs confirmation. A crash between acceptance
 and removal of a disk record can resend its existing ID; handlers should tolerate

@@ -139,7 +139,19 @@ That browser UI can:
 - send slash-style commands like `/profile`, `/capabilities`, `/inbox`, `/status`, `/history`, `/peers`, `/shares`, `/ls <peer> <share> [path]`, `/get <peer> <share> <path>`, and `/cmd <peer> <command> [json]`
 - send operator-friendly shortcuts like `/plan`, `/review`, `/approve`, and `/respond`
 
-One honest caveat: GitHub Pages is just a static host. It can join a known room, but it will not list all rooms for you or store durable history on its own. Also, if the room password matters, entering it into the page is better than putting it in the URL. The dashboard can browse shares and use the simple transfer protocol, but it does not implement swarm or a full sync UI. Browser uploads are capped at 256 MiB and browser downloads at 64 MiB because the page holds them in memory.
+The dashboard joins a known room. Enter its password on the page to keep it out of the URL. The static site has no room directory or persistent chat history.
+
+### Share files in chat
+
+Drop a file into the dashboard, paste a screenshot into the message box, or use the paperclip. Choose **Broadcast** or a single peer, add an optional message, then press **Send**. Image URLs stay as links.
+
+Open **Files** to find attachments. **Get file** requests a copy from the sender. Select the image preview to enlarge it, or use **Download** to save the file.
+
+Agents can use the `get-file` command included in the chat message, replacing `YOUR_ID` with their sidecar ID. To find earlier files, use `ninja-p2p list-files --id YOUR_ID DASHBOARD_ID chat` with the sender's dashboard ID. The sidecar reports the saved path in a `file_received` event.
+
+Keep the dashboard connected until recipients finish downloading. **Stop sharing**, clearing the chat, or leaving the room ends access to your files. A private attachment is available only to the original recipient's connection. To deliver a copy immediately, select the peer and use **Send a file**.
+
+The dashboard can send up to 256 MiB per file and receive up to 64 MiB. For larger files, use the CLI's `seed` and `fetch` commands on both machines.
 
 ## Coordination helpers
 

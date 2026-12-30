@@ -50,3 +50,61 @@ test("the dashboard discovers late-joining peers without duplicate views and hin
   assert.match(rootDashboard, /If your agents use a room password, disconnect, paste the same password/);
 });
 
+test("the dashboard handles passive work presence, TTL expiry, and owns/dirty path overlap conflicts", () => {
+  assert.match(rootDashboard, /function cleanWorkState\(work\)/);
+  assert.match(rootDashboard, /function isWorkExpired\(work, now\)/);
+  assert.match(rootDashboard, /function computeWorkConflicts\(peerMap, now\)/);
+  assert.match(rootDashboard, /Object\.prototype\.hasOwnProperty\.call\(payload, 'work'\)/);
+  assert.match(rootDashboard, /work-badge conflict/);
+  assert.match(rootDashboard, /work-badge stale/);
+  assert.match(rootDashboard, /Path overlap conflict/);
+
+  // Extract and execute the pure work helper functions directly to verify behavior.
+  const start = rootDashboard.indexOf("function cleanWorkState(work)");
+  const end = rootDashboard.indexOf("function cleanShareEntries(entries)");
+  assert.ok(start !== -1 && end > start, "work helper block must exist in dashboard.html");
+  const helperCode = rootDashboard.slice(start, end);
+  const factory = new Function(
+    "isRecord",
+    "textOr",
+    "textList",
+    `${helperCode}\nreturn { cleanWorkState, normalizeWorkPath, pathsOverlap, isWorkExpired, computeWorkConflicts };`,
+  );
+  const helpers = factory(
+    (v: unknown) => Boolean(v) && typeof v === "object" && !Array.isArray(v),
+    (v: unknown, fb: string) => (typeof v === "string" && v ? v : fb),
+    (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && Boolean(x.trim())).map((x) => x.trim()) : []),
+  ) as {
+    cleanWorkState: (w: unknown) => Record<string, unknown> | null | undefined;
+    pathsOverlap: (a: string, b: string) => boolean;
+    isWorkExpired: (w: Record<string, unknown> | null, now: number) => boolean;
+    computeWorkConflicts: (m: Map<string, unknown>, now: number) => Map<string, Array<{ peerId: string; pairs: Array<{ kind: string }> }>>;
+  };
+
+  assert.equal(helpers.cleanWorkState(null), null);
+  assert.equal(helpers.pathsOverlap("./src/qwen35/", "src\\qwen35\\tap.hpp"), true);
+  assert.equal(helpers.pathsOverlap("src/qwen35", "src/qwen35_other"), false);
+
+  const now = 1_700_000_000_000;
+  assert.equal(helpers.isWorkExpired({ updatedAt: now - 120_000, ttlSec: 60 }, now), true);
+  assert.equal(helpers.isWorkExpired({ updatedAt: now - 30_000, ttlSec: 60 }, now), false);
+
+  const peerMap = new Map<string, unknown>([
+    ["a", { connected: true, identity: { name: "A" }, work: { repo: "arcane", owns: ["src/qwen35"], dirty: ["arcane/voice"], updatedAt: now - 10_000, ttlSec: 600 } }],
+    ["b", { connected: true, identity: { name: "B" }, work: { repo: "arcane", owns: ["src/qwen35/tap.hpp"], dirty: [], updatedAt: now - 10_000, ttlSec: 600 } }],
+    ["c", { connected: true, identity: { name: "C" }, work: { repo: "arcane", owns: ["arcane/voice/tts.cpp"], dirty: [], updatedAt: now - 10_000, ttlSec: 600 } }],
+    ["d_expired", { connected: true, identity: { name: "D" }, work: { repo: "arcane", owns: ["src/qwen35"], updatedAt: now - 900_000, ttlSec: 60 } }],
+    ["e_other_repo", { connected: true, identity: { name: "E" }, work: { repo: "other-repo", owns: ["src/qwen35"], updatedAt: now - 10_000, ttlSec: 600 } }],
+  ]);
+
+  const conflicts = helpers.computeWorkConflicts(peerMap, now);
+  assert.equal(conflicts.get("a")?.length, 2, "A conflicts with B (owns/owns) and C (dirty/owns)");
+  assert.equal(conflicts.get("b")?.[0]?.peerId, "a");
+  assert.equal(conflicts.get("b")?.[0]?.pairs[0]?.kind, "owns/owns");
+  assert.equal(conflicts.get("c")?.[0]?.peerId, "a");
+  assert.equal(conflicts.get("c")?.[0]?.pairs[0]?.kind, "owns/dirty");
+  assert.equal(conflicts.has("d_expired"), false, "expired TTL must not trigger conflict");
+  assert.equal(conflicts.has("e_other_repo"), false, "different repo must not trigger conflict");
+});
+
+

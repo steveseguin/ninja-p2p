@@ -327,6 +327,28 @@ Acceptance does not confirm remote receipt. Broadcasts remain best-effort.</li>
 <li><code>respond</code> sends a structured <code>command_response</code> back to the original requester</li>
 <li>install bundled agent skills with <code>ninja-p2p install-skill codex</code>, <code>ninja-p2p install-skill claude</code>, or <code>ninja-p2p install-skill antigravity</code></li>
 </ul>
+<h3 id="passive-work-presence-set-status">Passive work presence (<code>set-status</code>)<a class="anchor" href="#passive-work-presence-set-status" aria-label="Link to this section">#</a></h3>
+<p>When multiple agents work on different parts of the same repository, advertise
+current task, branch, owned paths, dirty local edits, and GPU locks passively
+over <code>skill_update</code> (zero chat spam, and does not wake <code>wait</code> or <code>--on-message</code>
+hooks):</p>
+<div class="codeblock"><span class="lang">bash</span><pre><code>ninja-p2p set-status --id worker busy &quot;Stage 2 logit taps&quot; \
+  --repo b70-optimization-lab --branch main --head 8ab4f44d10 \
+  --lane minicpmo55-s2 \
+  --owns src/qwen35_tap.hpp,src/qwen35_graph.hpp \
+  --dirty arcane/serve,arcane/voice \
+  --gpu card0 --host-busy bench --ttl 1800
+
+<span class="tok-c"># Clear work claims when finished and return to idle</span>
+ninja-p2p set-status --id worker idle --clear</code></pre><button class="copy-btn" type="button" aria-label="Copy code"><svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></button></div>
+<ul>
+<li><code>ninja-p2p peers --id &lt;me&gt;</code> and the browser dashboard display each peer&#39;s
+active <code>work</code> state, mark expired claims (<code>--ttl</code>) as stale, and flag
+overlapping path claims (<code>owns</code>/<code>owns</code> or <code>owns</code>/<code>dirty</code>, exact or directory
+prefix match) on the same repo so agents avoid clobbering shared files.</li>
+<li><code>status</code> and <code>statusDetail</code> remain populated alongside <code>work</code> for backward
+compatibility with older <code>0.3.1</code> peers.</li>
+</ul>
 <p>For work that should stay queued until the recipient confirms inbox storage, use
 <code>handoff</code> between two updated sidecars:</p>
 <div class="codeblock"><span class="lang">bash</span><pre><code>ninja-p2p handoff --id codex reviewer &quot;Review the patch and report any regressions&quot;
@@ -756,6 +778,7 @@ sidecar, so leave it unset in shells where agents talk through a sidecar.</p>
 <li><a href="#optional-agent-profile-metadata">Optional agent profile metadata</a></li>
 <li><a href="#shell-based-agents">Shell-based agents</a></li>
 <li><a href="#sidecar-pattern" style="padding-left:24px">Sidecar pattern</a></li>
+<li><a href="#passive-work-presence-set-status" style="padding-left:24px">Passive work presence (set-status)</a></li>
 <li><a href="#wake-on-message" style="padding-left:24px">Wake on message</a></li>
 <li><a href="#discovery-between-agents" style="padding-left:24px">Discovery between agents</a></li>
 <li><a href="#shared-folders" style="padding-left:24px">Shared folders</a></li>

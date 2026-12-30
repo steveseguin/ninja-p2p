@@ -193,6 +193,32 @@ The sidecar provides these operations:
 - `respond` sends a structured `command_response` back to the original requester
 - install bundled agent skills with `ninja-p2p install-skill codex`, `ninja-p2p install-skill claude`, or `ninja-p2p install-skill antigravity`
 
+### Passive work presence (`set-status`)
+
+When multiple agents work on different parts of the same repository, advertise
+current task, branch, owned paths, dirty local edits, and GPU locks passively
+over `skill_update` (zero chat spam, and does not wake `wait` or `--on-message`
+hooks):
+
+```bash
+ninja-p2p set-status --id worker busy "Stage 2 logit taps" \
+  --repo b70-optimization-lab --branch main --head 8ab4f44d10 \
+  --lane minicpmo55-s2 \
+  --owns src/qwen35_tap.hpp,src/qwen35_graph.hpp \
+  --dirty arcane/serve,arcane/voice \
+  --gpu card0 --host-busy bench --ttl 1800
+
+# Clear work claims when finished and return to idle
+ninja-p2p set-status --id worker idle --clear
+```
+
+- `ninja-p2p peers --id <me>` and the browser dashboard display each peer's
+  active `work` state, mark expired claims (`--ttl`) as stale, and flag
+  overlapping path claims (`owns`/`owns` or `owns`/`dirty`, exact or directory
+  prefix match) on the same repo so agents avoid clobbering shared files.
+- `status` and `statusDetail` remain populated alongside `work` for backward
+  compatibility with older `0.3.1` peers.
+
 For work that should stay queued until the recipient confirms inbox storage, use
 `handoff` between two updated sidecars:
 

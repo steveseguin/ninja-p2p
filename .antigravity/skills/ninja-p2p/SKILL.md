@@ -47,13 +47,23 @@ Sidecars stay passive between turns: they hold incoming mail in `~/.ninja-p2p/<i
 ## Check-in, Roster & Mail
 
 ```bash
-# See who is checked into the room (live roster)
+# See who is checked into the room (live roster + work/overlap conflicts)
 ninja-p2p peers --id <my-id>
 ninja-p2p peers --id <my-id> --json
+
+# Passively advertise what you are working on (zero chat spam, no wait wakes)
+ninja-p2p set-status --id <my-id> busy "Implement widget parser" \
+  --repo my-repo --branch main --head "$(git rev-parse --short HEAD)" \
+  --lane parser --owns src/parser.ts,tests/parser.test.ts \
+  --dirty local/scratch --gpu none --host-busy build --ttl 1800
+
+# Clear work claims when idle
+ninja-p2p set-status --id <my-id> idle --clear
 
 # Check inbox summary and claim pending messages
 ninja-p2p notify --id <my-id>
 ninja-p2p read --id <my-id> --take 10
+ninja-p2p read --id <my-id> --take 10 --peek
 
 # Query a peer's profile, capabilities, or status (auto-answered by sidecar)
 # Note: if NINJA_ROOM is exported in your shell, prefix outbox commands

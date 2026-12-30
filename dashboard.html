@@ -175,6 +175,19 @@ details.asks summary:hover{color:var(--fg)}
 .share-entry .meta{color:var(--fg2);font-size:11px;white-space:nowrap}
 .share-entry button{padding:2px 8px;font-size:11px}
 .share-empty{color:var(--fg2);margin-top:6px}
+.peer-work{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:2px;font-size:11px;color:var(--fg2);overflow:hidden}
+.peer-work-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.work-badge{display:inline-block;padding:0 6px;border-radius:999px;font-size:10px;font-weight:600;line-height:16px;border:1px solid var(--border);background:var(--bg3);color:var(--fg2);font-family:var(--font)}
+.work-badge.gpu{border-color:rgba(88,166,255,.45);color:var(--accent)}
+.work-badge.stale{border-color:rgba(210,153,34,.55);color:var(--yellow)}
+.work-badge.conflict{border-color:rgba(248,81,73,.65);background:rgba(248,81,73,.14);color:var(--red)}
+.work-card{border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--bg);display:grid;gap:6px}
+.work-row{display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:12px}
+.work-row .k{color:var(--fg2);flex-shrink:0}
+.work-row .v{color:var(--fg);font-family:var(--font);text-align:right;word-break:break-word;overflow-wrap:anywhere}
+.work-conflict-box{border:1px solid rgba(248,81,73,.6);background:rgba(248,81,73,.1);color:var(--fg);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px}
+.work-conflict-box strong{color:var(--red)}
+.work-conflict-item{margin-top:4px;font-family:var(--font);font-size:11px;word-break:break-word}
 
 /* Responsive */
 @media(max-width:1180px){
@@ -392,6 +405,124 @@ details.asks summary:hover{color:var(--fg)}
     };
   }
 
+  function cleanWorkState(work) {
+    if (work === null) return null;
+    if (!isRecord(work)) return undefined;
+    const task = textOr(work.task, '').trim();
+    const repo = textOr(work.repo, '').trim();
+    const branch = textOr(work.branch, '').trim();
+    const head = textOr(work.head, '').trim();
+    const lane = textOr(work.lane, '').trim();
+    const gpu = textOr(work.gpu, '').trim();
+    const hostBusy = textOr(work.hostBusy, '').trim();
+    const owns = textList(work.owns).slice(0, 64);
+    const dirty = textList(work.dirty).slice(0, 64);
+    const updatedAt = typeof work.updatedAt === 'number' && Number.isFinite(work.updatedAt)
+      ? work.updatedAt : Date.now();
+    const ttlSec = typeof work.ttlSec === 'number' && Number.isFinite(work.ttlSec) && work.ttlSec > 0
+      ? work.ttlSec : undefined;
+    if (!task && !repo && !branch && !head && !lane && !gpu && !hostBusy && !owns.length && !dirty.length) {
+      return null;
+    }
+    return {
+      ...(task ? { task } : {}),
+      ...(repo ? { repo } : {}),
+      ...(branch ? { branch } : {}),
+      ...(head ? { head } : {}),
+      ...(lane ? { lane } : {}),
+      ...(owns.length ? { owns } : {}),
+      ...(dirty.length ? { dirty } : {}),
+      ...(gpu ? { gpu } : {}),
+      ...(hostBusy ? { hostBusy } : {}),
+      updatedAt,
+      ...(ttlSec !== undefined ? { ttlSec } : {}),
+    };
+  }
+
+  function normalizeWorkPath(value) {
+    if (typeof value !== 'string') return '';
+    return value
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/\/+/g, '/')
+      .replace(/^(?:\.\/)+/, '')
+      .replace(/\/+$/, '');
+  }
+
+  function pathsOverlap(a, b) {
+    const na = normalizeWorkPath(a);
+    const nb = normalizeWorkPath(b);
+    if (!na || !nb) return false;
+    return na === nb || na.startsWith(nb + '/') || nb.startsWith(na + '/');
+  }
+
+  function isWorkExpired(work, now) {
+    if (!work || typeof work.ttlSec !== 'number' || work.ttlSec <= 0) return false;
+    if (typeof work.updatedAt !== 'number' || !Number.isFinite(work.updatedAt)) return false;
+    return now > work.updatedAt + work.ttlSec * 1000;
+  }
+
+  function computeWorkConflicts(peerMap, now) {
+    const conflicts = new Map();
+    const active = [];
+    for (const [sid, p] of peerMap) {
+      if (!p || !p.connected || !p.work || isWorkExpired(p.work, now)) continue;
+      active.push({ sid, name: p.identity?.name || sid, work: p.work });
+    }
+    const pushConflict = (sid, entry) => {
+      if (!conflicts.has(sid)) conflicts.set(sid, []);
+      conflicts.get(sid).push(entry);
+    };
+    for (let i = 0; i < active.length; i += 1) {
+      for (let j = i + 1; j < active.length; j += 1) {
+        const a = active[i];
+        const b = active[j];
+        const repoA = (a.work.repo || '').trim().toLowerCase();
+        const repoB = (b.work.repo || '').trim().toLowerCase();
+        if (repoA !== repoB) continue;
+        const ownsA = Array.isArray(a.work.owns) ? a.work.owns : [];
+        const dirtyA = Array.isArray(a.work.dirty) ? a.work.dirty : [];
+        const ownsB = Array.isArray(b.work.owns) ? b.work.owns : [];
+        const dirtyB = Array.isArray(b.work.dirty) ? b.work.dirty : [];
+        const pairs = [];
+        for (const pa of ownsA) {
+          for (const pb of ownsB) {
+            if (pathsOverlap(pa, pb)) pairs.push({ a: pa, b: pb, kind: 'owns/owns' });
+          }
+          for (const pb of dirtyB) {
+            if (pathsOverlap(pa, pb)) pairs.push({ a: pa, b: pb, kind: 'owns/dirty' });
+          }
+        }
+        for (const pa of dirtyA) {
+          for (const pb of ownsB) {
+            if (pathsOverlap(pa, pb)) pairs.push({ a: pa, b: pb, kind: 'dirty/owns' });
+          }
+        }
+        if (pairs.length) {
+          pushConflict(a.sid, { peerId: b.sid, peerName: b.name, pairs });
+          pushConflict(b.sid, {
+            peerId: a.sid,
+            peerName: a.name,
+            pairs: pairs.map((item) => ({
+              a: item.b,
+              b: item.a,
+              kind: item.kind === 'owns/dirty' ? 'dirty/owns' : item.kind === 'dirty/owns' ? 'owns/dirty' : 'owns/owns',
+            })),
+          });
+        }
+      }
+    }
+    return conflicts;
+  }
+
+  function fmtAge(ts, now) {
+    if (typeof ts !== 'number' || !Number.isFinite(ts)) return '';
+    const sec = Math.max(0, Math.round((now - ts) / 1000));
+    if (sec < 60) return sec + 's ago';
+    if (sec < 3600) return Math.round(sec / 60) + 'm ago';
+    return Math.round(sec / 3600) + 'h ago';
+  }
+
   function cleanShareEntries(entries) {
     return Array.isArray(entries)
       ? entries.filter((entry) => isRecord(entry) && typeof entry.path === 'string')
@@ -551,6 +682,8 @@ details.asks summary:hover{color:var(--fg)}
   function renderPeers() {
     const focusedSid = document.activeElement && document.activeElement.classList.contains('peer-item')
       ? document.activeElement.dataset.sid : '';
+    const now = Date.now();
+    const conflictsByPeer = computeWorkConflicts(peers, now);
     peerListEl.innerHTML = '';
     peerCountEl.textContent = peers.size;
     // Update chat target dropdown
@@ -566,11 +699,32 @@ details.asks summary:hover{color:var(--fg)}
       div.dataset.sid = sid;
       const name = p.identity?.name || sid;
       const role = p.identity?.role || 'unknown';
+      const work = p.work || null;
+      const expired = work ? isWorkExpired(work, now) : false;
+      const peerConflicts = conflictsByPeer.get(sid) || [];
+      const workSummary = work ? (work.lane || work.task || work.repo || '') : '';
+      const workBadges = [];
+      if (work && work.gpu && work.gpu !== 'none' && work.gpu !== 'idle') {
+        workBadges.push('<span class="work-badge gpu">' + escHtml(work.gpu) + '</span>');
+      }
+      if (expired) {
+        workBadges.push('<span class="work-badge stale" title="Work claim TTL expired">STALE</span>');
+      }
+      if (peerConflicts.length) {
+        workBadges.push('<span class="work-badge conflict" title="Overlapping owns/dirty paths with another online peer">CONFLICT</span>');
+      }
+      const workRow = (workSummary || workBadges.length)
+        ? '<span class="peer-work">' +
+            (workSummary ? '<span class="peer-work-text">' + escHtml(workSummary) + '</span>' : '') +
+            workBadges.join('') +
+          '</span>'
+        : '';
       div.innerHTML = `
         <span class="indicator ${p.connected ? 'online' : 'offline'}" title="${p.connected ? 'online' : 'offline'}"></span>
         <span class="info">
           <span class="name">${escHtml(name)}</span>
           <span class="role">${escHtml(role)}${p.status && p.status !== 'online' ? ' · ' + escHtml(p.status) : ''}${p.connected ? '' : ' · offline'}</span>
+          ${workRow}
         </span>`;
       div.addEventListener('click', () => {
         selectedPeer = selectedPeer === sid ? '' : sid;
@@ -612,6 +766,48 @@ details.asks summary:hover{color:var(--fg)}
       detailsPanel.innerHTML = '<div class="details-title">Peer details</div><div class="details-empty">Peer not found.</div>';
       return;
     }
+    const now = Date.now();
+    const conflictsByPeer = computeWorkConflicts(peers, now);
+    const peerConflicts = conflictsByPeer.get(selectedPeer) || [];
+    const work = p.work || null;
+    const workExpired = work ? isWorkExpired(work, now) : false;
+    const workRows = [];
+    if (work) {
+      if (work.task) workRows.push('<div class="work-row"><span class="k">Task</span><span class="v">' + escHtml(work.task) + '</span></div>');
+      if (work.repo) workRows.push('<div class="work-row"><span class="k">Repo</span><span class="v">' + escHtml(work.repo) + '</span></div>');
+      if (work.branch || work.head) {
+        const refText = [work.branch, work.head ? '@' + work.head : ''].filter(Boolean).join(' ');
+        workRows.push('<div class="work-row"><span class="k">Ref</span><span class="v">' + escHtml(refText) + '</span></div>');
+      }
+      if (work.lane) workRows.push('<div class="work-row"><span class="k">Lane</span><span class="v">' + escHtml(work.lane) + '</span></div>');
+      if (work.gpu) workRows.push('<div class="work-row"><span class="k">GPU</span><span class="v">' + escHtml(work.gpu) + '</span></div>');
+      if (work.hostBusy) workRows.push('<div class="work-row"><span class="k">Host</span><span class="v">' + escHtml(work.hostBusy) + '</span></div>');
+      if (work.owns && work.owns.length) {
+        workRows.push('<div><span class="details-label">Owns</span><div>' + work.owns.map((item) => '<span class="skill-tag">' + escHtml(item) + '</span>').join(' ') + '</div></div>');
+      }
+      if (work.dirty && work.dirty.length) {
+        workRows.push('<div><span class="details-label">Dirty (uncommitted)</span><div>' + work.dirty.map((item) => '<span class="skill-tag">' + escHtml(item) + '</span>').join(' ') + '</div></div>');
+      }
+      const age = fmtAge(work.updatedAt, now);
+      const ttlBadge = work.ttlSec
+        ? (workExpired
+          ? ' <span class="work-badge stale">expired (' + escHtml(String(work.ttlSec)) + 's)</span>'
+          : ' <span class="work-badge">ttl ' + escHtml(String(work.ttlSec)) + 's</span>')
+        : '';
+      if (age || ttlBadge) {
+        workRows.push('<div class="work-row"><span class="k">Updated</span><span class="v">' + escHtml(age || 'just now') + ttlBadge + '</span></div>');
+      }
+    }
+    const conflictHtml = peerConflicts.length
+      ? '<div class="work-conflict-box"><strong>Path overlap conflict</strong>' +
+          peerConflicts.map((c) =>
+            '<div class="work-conflict-item">vs ' + escHtml(c.peerName) + ' (' + escHtml(c.peerId) + '): ' +
+            c.pairs.map((pair) => escHtml(pair.a + ' ↔ ' + pair.b + ' [' + pair.kind + ']')).join(', ') +
+            '</div>'
+          ).join('') +
+        '</div>'
+      : '';
+
     const agent = p.agentProfile || {};
     const skills = (p.skills || []).map((s) => '<span class="skill-tag">' + escHtml(s) + '</span>').join(' ');
     const can = (agent.can || []).map((s) => '<span class="skill-tag">' + escHtml(s) + '</span>').join(' ');
@@ -649,9 +845,11 @@ details.asks summary:hover{color:var(--fg)}
 
     detailsPanel.innerHTML = [
       '<div class="details-title">Peer details</div>',
+      conflictHtml,
       '<div class="details-block"><span class="details-label">Name</span><div class="details-value">' + escHtml(p.identity?.name || selectedPeer) + '</div></div>',
       '<div class="details-block"><span class="details-label">Role</span><div class="details-value">' + escHtml(p.identity?.role || 'unknown') + '</div></div>',
       '<div class="details-block"><span class="details-label">Status</span><div class="details-value">' + escHtml(p.status || 'online') + (p.statusDetail ? ' - ' + escHtml(p.statusDetail) : '') + '</div></div>',
+      workRows.length ? '<div class="details-block"><span class="details-label">Work &amp; locks</span><div class="work-card">' + workRows.join('') + '</div></div>' : '',
       '<div class="details-actions">' +
         '<button type="button" data-peer-command="status">Status</button>' +
         '<button type="button" data-peer-command="profile">Profile</button>' +
@@ -1200,9 +1398,13 @@ details.asks summary:hover{color:var(--fg)}
               p.topics = textList(payload.topics);
               p.version = textOr(payload.version, '');
               p.agentProfile = cleanAgentProfile(payload.agent);
+              if (Object.prototype.hasOwnProperty.call(payload, 'work')) {
+                const cleanedWork = cleanWorkState(payload.work);
+                if (cleanedWork !== undefined) p.work = cleanedWork;
+              }
             }
             renderPeers();
-            if (sender === selectedPeer) renderDetails();
+            if (selectedPeer) renderDetails();
             break;
           }
           case 'skill_update': {
@@ -1213,12 +1415,18 @@ details.asks summary:hover{color:var(--fg)}
               p.status = textOr(payload.status, p.status);
               p.statusDetail = textOr(payload.statusDetail, p.statusDetail || '');
               if (payload.agent) p.agentProfile = cleanAgentProfile(payload.agent);
+              if (Object.prototype.hasOwnProperty.call(payload, 'work')) {
+                const cleanedWork = cleanWorkState(payload.work);
+                if (cleanedWork !== undefined) p.work = cleanedWork;
+              }
             }
+            const workLabel = p && p.work ? (p.work.lane || p.work.task || '') : '';
+            const detailText = textOr(payload.statusDetail, '') || workLabel;
             addMessage('event', env.from.name || sender,
-              `status: ${textOr(payload.status, '?')}${textOr(payload.statusDetail, '') ? ' - ' + payload.statusDetail : ''}`,
+              `status: ${textOr(payload.status, '?')}${detailText ? ' - ' + detailText : ''}`,
               env.ts);
             renderPeers();
-            if (sender === selectedPeer) renderDetails();
+            if (selectedPeer) renderDetails();
             break;
           }
           case 'chat':

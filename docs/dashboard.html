@@ -188,6 +188,17 @@ details.asks summary:hover{color:var(--fg)}
 .work-conflict-box{border:1px solid rgba(248,81,73,.6);background:rgba(248,81,73,.1);color:var(--fg);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px}
 .work-conflict-box strong{color:var(--red)}
 .work-conflict-item{margin-top:4px;font-family:var(--font);font-size:11px;word-break:break-word}
+#voice-bar{display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:6px 16px;border-top:1px solid var(--border);background:var(--bg3);font-size:12px;color:var(--fg2)}
+#voice-bar.visible{display:flex}
+.voice-live-text{flex:1 1 220px;min-width:0;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.voice-live-text .voice-tag{color:var(--red);font-weight:600;margin-right:6px}
+.voice-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.voice-controls label{display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;color:var(--fg2);font-size:11px;user-select:none}
+.voice-controls input[type=checkbox]{width:auto;margin:0;padding:0;accent-color:var(--accent)}
+.voice-controls button{padding:2px 8px;font-size:11px}
+#btn-mic.listening{background:rgba(248,81,73,.18);border-color:rgba(248,81,73,.75);color:var(--red);animation:voice-pulse 1.4s ease-in-out infinite}
+#btn-tts.active{background:rgba(43,89,195,.16);border-color:var(--accent);color:var(--accent)}
+@keyframes voice-pulse{0%,100%{box-shadow:0 0 0 0 rgba(248,81,73,.35)}50%{box-shadow:0 0 0 5px rgba(248,81,73,0)}}
 
 /* Responsive */
 @media(max-width:1180px){
@@ -279,11 +290,22 @@ details.asks summary:hover{color:var(--fg)}
       </div>
     </div>
   </div>
+  <div id="voice-bar" aria-live="polite">
+    <div class="voice-live-text" id="voice-live-text"><span class="voice-tag">MIC</span>Listening&hellip;</div>
+    <div class="voice-controls">
+      <label title="Automatically send your spoken message after a brief pause"><input type="checkbox" id="chk-voice-autosend" checked> Auto-send</label>
+      <label title="Stream interim speech preview on topic voice_live while speaking"><input type="checkbox" id="chk-voice-stream" checked> Live stream</label>
+      <button type="button" id="btn-voice-send">Send now</button>
+      <button type="button" id="btn-voice-clear">Clear</button>
+    </div>
+  </div>
   <div id="chat-bar">
     <select id="chat-target" aria-label="Send to">
       <option value="">Broadcast</option>
     </select>
-    <input id="chat-input" placeholder="Message the room, or /help for commands" autocomplete="off" aria-label="Message">
+    <button type="button" id="btn-mic" title="Talk using browser speech-to-text (auto-sends when you pause)" aria-pressed="false">🎤 Talk</button>
+    <button type="button" id="btn-tts" title="Read incoming agent replies aloud using browser TTS" aria-pressed="false">🔇 TTS</button>
+    <input id="chat-input" placeholder="Message the room, click Talk to speak, or /help for commands" autocomplete="off" aria-label="Message">
     <button class="primary" id="btn-send">Send</button>
   </div>
 </main>
@@ -335,6 +357,14 @@ details.asks summary:hover{color:var(--fg)}
   const btnConnect = $('btn-connect');
   const btnDisconnect = $('btn-disconnect');
   const btnSend = $('btn-send');
+  const btnMic = $('btn-mic');
+  const btnTts = $('btn-tts');
+  const voiceBar = $('voice-bar');
+  const voiceLiveText = $('voice-live-text');
+  const chkVoiceAutosend = $('chk-voice-autosend');
+  const chkVoiceStream = $('chk-voice-stream');
+  const btnVoiceSend = $('btn-voice-send');
+  const btnVoiceClear = $('btn-voice-clear');
   const inpRoom = $('inp-room');
   const inpPassword = $('inp-password');
   const inpName = $('inp-name');
@@ -521,6 +551,37 @@ details.asks summary:hover{color:var(--fg)}
     if (sec < 60) return sec + 's ago';
     if (sec < 3600) return Math.round(sec / 60) + 'm ago';
     return Math.round(sec / 3600) + 'h ago';
+  }
+
+  function cleanTextForSpeech(text, maxChars) {
+    if (typeof text !== 'string') return '';
+    const limit = typeof maxChars === 'number' && maxChars > 0 ? maxChars : 420;
+    let cleaned = text
+      .replace(/```[\s\S]*?```/g, ' code block ')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/https?:\/\/\S+/g, 'link')
+      .replace(/[*_~#>]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length > limit) {
+      cleaned = cleaned.slice(0, limit).replace(/\s+\S*$/, '').trim() + '. See chat for details.';
+    }
+    return cleaned;
+  }
+
+  function shouldSpeakMessage(env, ownStreamId, ttsEnabled) {
+    if (!ttsEnabled || !env || env.type !== 'chat') return false;
+    if (env.from && env.from.streamId === ownStreamId) return false;
+    const text = env.payload && (env.payload.text || env.payload.message);
+    return typeof text === 'string' && text.trim().length > 0;
+  }
+
+  function mergeTranscriptSegments(committed, interim) {
+    const a = typeof committed === 'string' ? committed.trim() : '';
+    const b = typeof interim === 'string' ? interim.trim() : '';
+    if (!a) return b;
+    if (!b) return a;
+    return a + ' ' + b;
   }
 
   function cleanShareEntries(entries) {
@@ -1429,13 +1490,23 @@ details.asks summary:hover{color:var(--fg)}
             if (selectedPeer) renderDetails();
             break;
           }
-          case 'chat':
+          case 'chat': {
+            clearRemoteVoicePreview(sender);
+            const chatText = env.payload?.text || env.payload?.message || JSON.stringify(env.payload);
             addMessage('chat', env.from.name || sender,
-              env.payload?.text || env.payload?.message || JSON.stringify(env.payload),
+              chatText,
               env.ts,
               env.topic ? '[' + env.topic + ']' : undefined);
+            if (shouldSpeakMessage(env, myStreamId, ttsEnabled)) {
+              speakIncomingReply(env.from.name || sender, chatText);
+            }
             break;
+          }
           case 'event':
+            if (env.payload && env.payload.kind === 'voice_partial') {
+              showRemoteVoicePreview(sender, env.from.name || sender, textOr(env.payload.text, ''));
+              break;
+            }
             addMessage('event', env.from.name || sender,
               env.payload?.kind ? env.payload.kind + ': ' + JSON.stringify(env.payload) : JSON.stringify(env.payload),
               env.ts,
@@ -1994,12 +2065,276 @@ details.asks summary:hover{color:var(--fg)}
     }
   }
 
+  // ── Voice (Browser Web Speech STT + Live Stream + Browser TTS) ─────────
+  const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const ttsSupported = typeof window.speechSynthesis === 'object' && typeof window.SpeechSynthesisUtterance === 'function';
+  let ttsEnabled = loadSetting('ninja_tts') === 'true';
+  let ttsSpeaking = false;
+  let micActive = false;
+  let recognition = null;
+  let committedTranscript = '';
+  let interimTranscript = '';
+  let silenceTimer = null;
+  let lastStreamSentAt = 0;
+  let lastStreamedText = '';
+  let remoteVoicePreview = null; // { sender, name, text, timer }
+  const VOICE_SILENCE_MS = 1400;
+  const VOICE_STREAM_THROTTLE_MS = 500;
+
+  function renderVoiceBar() {
+    if (micActive) {
+      voiceBar.classList.add('visible');
+      const combined = mergeTranscriptSegments(committedTranscript, interimTranscript);
+      voiceLiveText.innerHTML = '<span class="voice-tag">' + (ttsSpeaking ? 'PAUSED (TTS)' : 'MIC') + '</span>' +
+        escHtml(combined || 'Listening… speak naturally and pause to send.');
+      return;
+    }
+    if (remoteVoicePreview && remoteVoicePreview.text) {
+      voiceBar.classList.add('visible');
+      voiceLiveText.innerHTML = '<span class="voice-tag">LIVE</span>' +
+        escHtml(remoteVoicePreview.name + ': ' + remoteVoicePreview.text);
+      return;
+    }
+    voiceBar.classList.remove('visible');
+  }
+
+  function showRemoteVoicePreview(sender, name, text) {
+    if (remoteVoicePreview && remoteVoicePreview.timer) clearTimeout(remoteVoicePreview.timer);
+    if (!text) {
+      remoteVoicePreview = null;
+      renderVoiceBar();
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (remoteVoicePreview && remoteVoicePreview.sender === sender) {
+        remoteVoicePreview = null;
+        renderVoiceBar();
+      }
+    }, 4500);
+    remoteVoicePreview = { sender, name, text, timer };
+    renderVoiceBar();
+  }
+
+  function clearRemoteVoicePreview(sender) {
+    if (remoteVoicePreview && (!sender || remoteVoicePreview.sender === sender)) {
+      if (remoteVoicePreview.timer) clearTimeout(remoteVoicePreview.timer);
+      remoteVoicePreview = null;
+      renderVoiceBar();
+    }
+  }
+
+  function sendVoicePartial(text, force) {
+    if (!connected || !chkVoiceStream.checked) return;
+    const now = Date.now();
+    if (!force && now - lastStreamSentAt < VOICE_STREAM_THROTTLE_MS) return;
+    if (text === lastStreamedText) return;
+    lastStreamSentAt = now;
+    lastStreamedText = text;
+    const target = chatTarget.value || null;
+    // Sent on topic `voice_live` (outside sidecar SIDECAR_TOPICS) so browsers
+    // see real-time speech without waking or spamming background agent inboxes.
+    const env = createEnvelope('event', { kind: 'voice_partial', text: text.slice(0, 1000) }, {
+      ...(target ? { to: target } : {}),
+      topic: 'voice_live'
+    });
+    sendCreatedEnvelope(env, target ? { to: target } : undefined, false);
+  }
+
+  function flushSpokenMessage() {
+    if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+    const text = mergeTranscriptSegments(committedTranscript, interimTranscript);
+    committedTranscript = '';
+    interimTranscript = '';
+    if (lastStreamedText) sendVoicePartial('', true);
+    renderVoiceBar();
+    if (!text) return;
+    chatInput.value = text;
+    if (connected) {
+      handleInput();
+    } else {
+      addMessage('system', 'System', 'Connect to a room to send spoken messages.', Date.now());
+    }
+  }
+
+  function scheduleVoiceAutoSend() {
+    if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+    if (!chkVoiceAutosend.checked) return;
+    const combined = mergeTranscriptSegments(committedTranscript, interimTranscript);
+    if (!combined) return;
+    silenceTimer = setTimeout(() => {
+      silenceTimer = null;
+      if (micActive && !ttsSpeaking) flushSpokenMessage();
+    }, VOICE_SILENCE_MS);
+  }
+
+  function clearSpokenBuffer() {
+    if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+    committedTranscript = '';
+    interimTranscript = '';
+    if (lastStreamedText) sendVoicePartial('', true);
+    chatInput.value = '';
+    renderVoiceBar();
+  }
+
+  function stopSpeaking() {
+    if (ttsSupported) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+    ttsSpeaking = false;
+    renderVoiceBar();
+  }
+
+  function speakIncomingReply(senderName, rawText) {
+    if (!ttsSupported || !ttsEnabled) return;
+    const spoken = cleanTextForSpeech(rawText);
+    if (!spoken) return;
+    try {
+      const utter = new SpeechSynthesisUtterance(senderName + ' says: ' + spoken);
+      utter.rate = 1.05;
+      utter.onstart = () => {
+        ttsSpeaking = true;
+        renderVoiceBar();
+      };
+      utter.onend = () => {
+        ttsSpeaking = false;
+        renderVoiceBar();
+      };
+      utter.onerror = () => {
+        ttsSpeaking = false;
+        renderVoiceBar();
+      };
+      window.speechSynthesis.speak(utter);
+    } catch (e) {
+      ttsSpeaking = false;
+    }
+  }
+
+  function updateTtsButton() {
+    if (!ttsSupported) {
+      btnTts.disabled = true;
+      btnTts.textContent = '🔇 No TTS';
+      btnTts.title = 'Browser speechSynthesis is not available';
+      return;
+    }
+    btnTts.classList.toggle('active', ttsEnabled);
+    btnTts.setAttribute('aria-pressed', ttsEnabled ? 'true' : 'false');
+    btnTts.textContent = ttsEnabled ? '🔊 TTS On' : '🔇 TTS';
+  }
+
+  function startMic() {
+    if (!SpeechRecognitionCtor) {
+      addMessage('system', 'System', 'Speech recognition is not supported in this browser (try Chrome or Edge).', Date.now());
+      return;
+    }
+    stopSpeaking(); // Instant barge-in if TTS was talking
+    micActive = true;
+    btnMic.classList.add('listening');
+    btnMic.setAttribute('aria-pressed', 'true');
+    btnMic.textContent = '⏹ Listening';
+    renderVoiceBar();
+
+    const rec = new SpeechRecognitionCtor();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = navigator.language || 'en-US';
+    recognition = rec;
+
+    rec.onresult = (event) => {
+      // Echo suppression: ignore audio captured while browser TTS is speaking
+      if (ttsSpeaking) return;
+      let nextInterim = '';
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const res = event.results[i];
+        const transcript = res && res[0] ? res[0].transcript : '';
+        if (res.isFinal) {
+          committedTranscript = mergeTranscriptSegments(committedTranscript, transcript);
+        } else {
+          nextInterim = mergeTranscriptSegments(nextInterim, transcript);
+        }
+      }
+      interimTranscript = nextInterim;
+      const combined = mergeTranscriptSegments(committedTranscript, interimTranscript);
+      if (!chkVoiceAutosend.checked) {
+        chatInput.value = combined;
+      }
+      sendVoicePartial(combined, false);
+      renderVoiceBar();
+      scheduleVoiceAutoSend();
+    };
+
+    rec.onerror = (event) => {
+      const code = event && event.error ? event.error : 'unknown';
+      if (code === 'no-speech' || code === 'aborted') return;
+      addMessage('system', 'System', 'Microphone error: ' + code, Date.now());
+      if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture') {
+        stopMic();
+      }
+    };
+
+    rec.onend = () => {
+      if (recognition !== rec) return;
+      if (micActive) {
+        // Chrome ends continuous sessions periodically; restart seamlessly.
+        setTimeout(() => {
+          if (micActive && recognition === rec) {
+            try { rec.start(); } catch (e) { stopMic(); }
+          }
+        }, 200);
+      }
+    };
+
+    try {
+      rec.start();
+    } catch (err) {
+      addMessage('system', 'System', 'Could not start microphone: ' + (err && err.message ? err.message : String(err)), Date.now());
+      stopMic();
+    }
+  }
+
+  function stopMic() {
+    micActive = false;
+    if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+    const rec = recognition;
+    recognition = null;
+    if (rec) {
+      try { rec.stop(); } catch (e) {}
+    }
+    if (lastStreamedText) sendVoicePartial('', true);
+    btnMic.classList.remove('listening');
+    btnMic.setAttribute('aria-pressed', 'false');
+    btnMic.textContent = '🎤 Talk';
+    renderVoiceBar();
+  }
+
+  if (!SpeechRecognitionCtor) {
+    btnMic.disabled = true;
+    btnMic.title = 'Speech recognition is not available in this browser (use Chrome or Edge)';
+  }
+  updateTtsButton();
+
   // ── Event Bindings ─────────────────────────────────────────────────────
   btnConnect.addEventListener('click', doConnect);
   btnDisconnect.addEventListener('click', doDisconnect);
-  btnSend.addEventListener('click', handleInput);
+  btnSend.addEventListener('click', () => { stopSpeaking(); handleInput(); });
+  btnMic.addEventListener('click', () => {
+    if (micActive) {
+      flushSpokenMessage();
+      stopMic();
+    } else {
+      startMic();
+    }
+  });
+  btnTts.addEventListener('click', () => {
+    ttsEnabled = !ttsEnabled;
+    saveSetting('ninja_tts', ttsEnabled ? 'true' : 'false');
+    if (!ttsEnabled) stopSpeaking();
+    updateTtsButton();
+  });
+  btnVoiceSend.addEventListener('click', flushSpokenMessage);
+  btnVoiceClear.addEventListener('click', clearSpokenBuffer);
   chatInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); handleInput(); }
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); stopSpeaking(); handleInput(); }
+    if (e.key === 'Escape' && micActive) { e.preventDefault(); stopMic(); }
   });
   chatTarget.addEventListener('change', () => { selectedPeer = chatTarget.value; renderPeers(); renderDetails(); });
   $('btn-theme').addEventListener('click', () => {

@@ -107,4 +107,51 @@ test("the dashboard handles passive work presence, TTL expiry, and owns/dirty pa
   assert.equal(conflicts.has("e_other_repo"), false, "different repo must not trigger conflict");
 });
 
+test("the dashboard supports browser microphone STT, live voice_partial streaming, and TTS readback", () => {
+  assert.match(rootDashboard, /id="btn-mic"/);
+  assert.match(rootDashboard, /id="btn-tts"/);
+  assert.match(rootDashboard, /id="voice-bar"/);
+  assert.match(rootDashboard, /window\.SpeechRecognition \|\| window\.webkitSpeechRecognition/);
+  assert.match(rootDashboard, /window\.speechSynthesis/);
+  assert.match(rootDashboard, /topic: 'voice_live'/);
+  assert.match(rootDashboard, /kind: 'voice_partial'/);
+  assert.match(rootDashboard, /if \(ttsSpeaking\) return;/);
+
+  const start = rootDashboard.indexOf("function cleanTextForSpeech(text, maxChars)");
+  const end = rootDashboard.indexOf("function cleanShareEntries(entries)");
+  assert.ok(start !== -1 && end > start, "voice helper block must exist in dashboard.html");
+  const helperCode = rootDashboard.slice(start, end);
+  const helpers = new Function(
+    `${helperCode}\nreturn { cleanTextForSpeech, shouldSpeakMessage, mergeTranscriptSegments };`,
+  )() as {
+    cleanTextForSpeech: (text: string, maxChars?: number) => string;
+    shouldSpeakMessage: (env: unknown, ownStreamId: string, ttsEnabled: boolean) => boolean;
+    mergeTranscriptSegments: (committed: string, interim: string) => string;
+  };
+
+  assert.equal(
+    helpers.cleanTextForSpeech("Check `ninja-p2p` at https://example.com/a/b ```js\nconst x = 1;\n``` **done**"),
+    "Check ninja-p2p at link code block done",
+  );
+  assert.match(
+    helpers.cleanTextForSpeech("word ".repeat(150), 80),
+    /\. See chat for details\.$/,
+  );
+  assert.equal(
+    helpers.shouldSpeakMessage({ type: "chat", from: { streamId: "peer_a" }, payload: { text: "hello" } }, "me", true),
+    true,
+  );
+  assert.equal(
+    helpers.shouldSpeakMessage({ type: "chat", from: { streamId: "me" }, payload: { text: "hello" } }, "me", true),
+    false,
+  );
+  assert.equal(
+    helpers.shouldSpeakMessage({ type: "chat", from: { streamId: "peer_a" }, payload: { text: "hello" } }, "me", false),
+    false,
+  );
+  assert.equal(helpers.mergeTranscriptSegments("hello there", "world"), "hello there world");
+  assert.equal(helpers.mergeTranscriptSegments("", "world"), "world");
+});
+
+
 

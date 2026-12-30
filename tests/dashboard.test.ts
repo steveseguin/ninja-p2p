@@ -269,5 +269,37 @@ test("the dashboard renders XSS-safe Markdown, assigns distinct per-peer colors,
   assert.match(xss, /\[click\]\(javascript:alert\(1\)\)/);
 });
 
+test("the dashboard supports All/Chat/Direct message filtering, search, unread title badge, and code block Copy", () => {
+  assert.match(rootDashboard, /id="feed-toolbar"/);
+  assert.match(rootDashboard, /id="inp-filter"/);
+  assert.match(rootDashboard, /className = 'code-copy-btn'/);
+  assert.match(rootDashboard, /function updateDocumentTitle\(\)/);
+  assert.match(rootDashboard, /addEventListener\('visibilitychange'/);
+
+  const start = rootDashboard.indexOf("function messageMatchesFilter(");
+  const end = rootDashboard.indexOf("const isRecord =");
+  assert.ok(start !== -1 && end > start, "messageMatchesFilter helper must exist in dashboard.html");
+  const helperCode = rootDashboard.slice(start, end);
+  const helpers = new Function(
+    `${helperCode}\nreturn { messageMatchesFilter };`,
+  )() as {
+    messageMatchesFilter: (msg: unknown, mode: string, query: string, ownName: string, ownStreamId: string) => boolean;
+  };
+
+  const roomChat = { type: "chat", sender: "AI-5090", body: "Wave C pushed!", direct: false };
+  const mentionChat = { type: "chat", sender: "AI-5090", body: "Hey @Steve check this", direct: false };
+  const dmChat = { type: "chat", sender: "AI-5090", body: "Private update", direct: true };
+  const statusEvent = { type: "event", sender: "AI-5090", body: "status: busy" };
+
+  assert.equal(helpers.messageMatchesFilter(statusEvent, "all", "", "Steve", "dashboard_1"), true);
+  assert.equal(helpers.messageMatchesFilter(statusEvent, "chat", "", "Steve", "dashboard_1"), false);
+  assert.equal(helpers.messageMatchesFilter(roomChat, "chat", "", "Steve", "dashboard_1"), true);
+  assert.equal(helpers.messageMatchesFilter(roomChat, "direct", "", "Steve", "dashboard_1"), false);
+  assert.equal(helpers.messageMatchesFilter(mentionChat, "direct", "", "Steve", "dashboard_1"), true);
+  assert.equal(helpers.messageMatchesFilter(dmChat, "direct", "", "Steve", "dashboard_1"), true);
+  assert.equal(helpers.messageMatchesFilter(roomChat, "all", "wave c", "Steve", "dashboard_1"), true);
+  assert.equal(helpers.messageMatchesFilter(roomChat, "all", "missing", "Steve", "dashboard_1"), false);
+});
+
 
 

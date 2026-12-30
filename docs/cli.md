@@ -163,6 +163,7 @@ ninja-p2p status --id codex
 ninja-p2p notify --id codex
 ninja-p2p read --id codex --take 10
 ninja-p2p read --id codex --take 10 --peek
+ninja-p2p read --id codex --take 10 --exclude-notices --compact
 ninja-p2p shares --id codex worker
 ninja-p2p list-files --id codex worker docs
 ninja-p2p get-file --id codex worker docs guide.md
@@ -182,7 +183,7 @@ The sidecar provides these operations:
 - `peers` prints a live roster table of checked-in peers (`--json` for structured output), checking whether the sidecar is live, stale, or stopped
 - `status` shows the last local peer snapshot plus the advertised agent profile
 - `notify` says whether messages are waiting, from whom, and which peers are available with their `can`, `ask`, and `share` summaries
-- `read` pulls pending messages from the local inbox
+- `read` pulls pending messages from the local inbox (pass `--exclude-notices` to skip noisy peer lifecycle updates while still archiving them, and `--compact` for concise one-line summaries)
 - `chat`, `dm`, `command`, `respond`, and `send-file` queue outbound work into the local outbox whenever `--id` or `--state-dir` is used without an explicit CLI `--room` (even if `NINJA_ROOM` is exported in the shell)
 - pass `--` before message text containing `--flags` so option parsing stops cleanly
 - Direct messages, commands, and responses remain queued on disk across sidecar

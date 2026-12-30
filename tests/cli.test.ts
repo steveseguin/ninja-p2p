@@ -1735,3 +1735,40 @@ test("getPeersReport and formatPeersTable detect TTL expiry, owns/dirty overlaps
   }
 });
 
+test("read --exclude-notices --compact skips peer lifecycle notices, archives them on take, and prints one-line summaries", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-read-compact-"));
+  const cliPath = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  try {
+    seedState(dir);
+    storeInboxMessage(dir, createEnvelope(other, "event", {
+      kind: "peer_updated",
+      streamId: other.streamId,
+      status: "busy",
+      statusDetail: "Huge peer update payload",
+    }));
+    storeInboxMessage(dir, createEnvelope(other, "chat", { text: "Real chat message" }));
+
+    // --peek --exclude-notices hides the notice without consuming either file.
+    const peekRun = spawnSync(process.execPath, [
+      "--import", "tsx", cliPath,
+      "read", "--state-dir", dir, "--take", "1", "--peek", "--exclude-notices", "--compact",
+    ], { encoding: "utf8", timeout: 10000, windowsHide: true });
+    assert.equal(peekRun.status, 0, peekRun.stderr);
+    assert.match(peekRun.stdout, new RegExp(`chat ${other.streamId} -> room: Real chat message`));
+    assert.doesNotMatch(peekRun.stdout, /peer_updated/);
+    assert.equal(takeInboxMessages(dir, 10, true).length, 2, "peek leaves both notice and chat in inbox");
+
+    // Consuming with --exclude-notices --compact returns the real chat (even with --take 1) and archives the notice too.
+    const takeRun = spawnSync(process.execPath, [
+      "--import", "tsx", cliPath,
+      "read", "--state-dir", dir, "--take", "1", "--exclude-notices", "--compact",
+    ], { encoding: "utf8", timeout: 10000, windowsHide: true });
+    assert.equal(takeRun.status, 0, takeRun.stderr);
+    assert.match(takeRun.stdout, new RegExp(`chat ${other.streamId} -> room: Real chat message`));
+    assert.doesNotMatch(takeRun.stdout, /peer_updated/);
+    assert.equal(takeInboxMessages(dir, 10, true).length, 0, "both notice and chat were archived cleanly");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+

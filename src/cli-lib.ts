@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { createMessageId, generateRoomName, type AgentAsk, type AgentProfile, type AgentWorkState } from "./protocol.js";
+import { createMessageId, generateRoomName, type AgentAsk, type AgentProfile, type AgentWorkState, type MessageEnvelope } from "./protocol.js";
 import { parseSharedFolderSpecs, toSharedFolderSummaries, type SharedFolderConfig } from "./shared-folders.js";
 import {
   DEFAULT_WAKE_DEBOUNCE_MS,
@@ -89,7 +89,7 @@ export type CliCommand =
   | { kind: "prune-archive"; stateDir: string; olderThanDays: number; keep: number; apply: boolean }
   | { kind: "receipt"; stateDir: string; requestId: string; peer: string; timeoutMs?: number; until?: "responded" }
   | { kind: "handoff"; stateDir: string; target: string; request: string }
-  | { kind: "read"; stateDir: string; take: number; peek: boolean }
+  | { kind: "read"; stateDir: string; take: number; peek: boolean; excludeNotices: boolean; compact: boolean }
   | { kind: "wait"; stateDir: string; timeoutMs: number; intervalMs: number; includeNotices: boolean }
   | { kind: "doctor"; stateRoot: string }
   | { kind: "seed"; options: CliCommonOptions; filePath: string; chunkSize: number }
@@ -183,7 +183,7 @@ export function helpText(): string {
     "  ninja-p2p status --id codex",
     "  ninja-p2p set-status --id codex busy \"task\" [--lane ...] [--owns ...] [--dirty ...] [--gpu ...] [--ttl 1800]",
     "  ninja-p2p notify --id codex",
-    "  ninja-p2p read --id codex --take 10 [--peek]",
+    "  ninja-p2p read --id codex --take 10 [--peek] [--exclude-notices] [--compact]",
     "  ninja-p2p start --room ai-room --id codex --share docs=./docs",
     "  ninja-p2p shares --id codex worker",
     "  ninja-p2p list-files --id codex worker docs",
@@ -438,6 +438,8 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
         stateDir: resolveStateDir(parsed.values, parsed.env),
         take: parseWholeNumberOption(getSingleValue(parsed.values, "take"), 20, "take"),
         peek: getSingleValue(parsed.values, "peek") === "true",
+        excludeNotices: parsed.flags.has("exclude-notices"),
+        compact: parsed.flags.has("compact"),
       };
     case "wait":
       return {
@@ -859,7 +861,18 @@ type ParsedOptions = {
 };
 
 /** Flags that stand alone. Everything else still requires an explicit value. */
-const BOOLEAN_FLAGS = new Set(["keep", "echo", "read-only", "seed", "json", "foreground", "include-notices", "clear"]);
+const BOOLEAN_FLAGS = new Set([
+  "keep",
+  "echo",
+  "read-only",
+  "seed",
+  "json",
+  "foreground",
+  "include-notices",
+  "exclude-notices",
+  "compact",
+  "clear",
+]);
 /** Flags that accept an optional "true" or "false" token, defaulting to true when bare. */
 const OPTIONAL_BOOLEAN_FLAGS = new Set(["peek"]);
 
@@ -1175,4 +1188,48 @@ function parseAgentAsks(values: string[]): AgentAsk[] {
   }
 
   return asks;
+}
+
+export function formatCompactInboxMessage(envelope: MessageEnvelope): string {
+  const time = Number.isFinite(envelope.ts) ? new Date(envelope.ts).toISOString().slice(11, 19) : "??:??:??";
+  const from = envelope.from.streamId;
+  const target = envelope.to ? `-> ${envelope.to}` : "-> room";
+  const payload = envelope.payload && typeof envelope.payload === "object"
+    ? envelope.payload as Record<string, unknown>
+    : null;
+  if (envelope.type === "chat") {
+    const text = typeof payload?.text === "string" ? payload.text : JSON.stringify(envelope.payload);
+    return `[${time}] chat ${from} ${target}: ${text}`;
+  }
+  if (envelope.type === "handoff") {
+    const req = typeof payload?.request === "string" ? payload.request : JSON.stringify(envelope.payload);
+    const reqId = typeof payload?.requestId === "string" ? ` (${payload.requestId})` : "";
+    return `[${time}] handoff${reqId} ${from} ${target}: ${req}`;
+  }
+  if (envelope.type === "command") {
+    const cmd = typeof payload?.command === "string" ? payload.command : "?";
+    const args = payload?.args !== undefined ? ` ${JSON.stringify(payload.args)}` : "";
+    return `[${time}] command ${from} ${target}: ${cmd}${args}`;
+  }
+  if (envelope.type === "command_response") {
+    const reqId = typeof payload?.requestId === "string" ? payload.requestId : "?";
+    const ok = payload?.ok === true ? "ok" : "error";
+    const detail = payload?.ok === true ? JSON.stringify(payload.result ?? null) : String(payload?.error ?? "failed");
+    return `[${time}] response(${reqId}) ${from} ${target} [${ok}]: ${detail}`;
+  }
+  if (envelope.type === "event") {
+    const kind = typeof payload?.kind === "string" ? payload.kind : "event";
+    if (kind === "file_received" || kind === "file_delivered") {
+      const name = typeof payload?.name === "string" ? payload.name : "?";
+      const saved = typeof payload?.savedPath === "string" ? ` -> ${payload.savedPath}` : "";
+      return `[${time}] event ${from}: ${kind} ${name}${saved}`;
+    }
+    if (kind === "peer_discovered" || kind === "peer_updated" || kind === "peer_left") {
+      const status = typeof payload?.status === "string" ? payload.status : "";
+      const detail = typeof payload?.statusDetail === "string" && payload.statusDetail ? ` — ${payload.statusDetail}` : "";
+      return `[${time}] event ${from}: ${kind}${status ? ` (${status})` : ""}${detail}`;
+    }
+    return `[${time}] event ${from} ${target}: ${kind} ${JSON.stringify(envelope.payload)}`;
+  }
+  return `[${time}] ${envelope.type} ${from} ${target}: ${JSON.stringify(envelope.payload)}`;
 }

@@ -304,17 +304,26 @@ export function listInboxMessages(stateDir: string): InboxMessage[] {
     .sort((a, b) => a.envelope.ts - b.envelope.ts);
 }
 
-export function takeInboxMessages(stateDir: string, count = 20, peek = false): InboxMessage[] {
+export function takeInboxMessages(
+  stateDir: string,
+  count = 20,
+  peek = false,
+  options?: { excludeNotices?: boolean },
+): InboxMessage[] {
   if (!Number.isSafeInteger(count) || count < 0) {
     throw new RangeError("inbox count must be a non-negative safe integer");
   }
+  const excludeNotices = options?.excludeNotices === true;
   const paths = ensureAgentState(stateDir);
   const items = listInboxMessages(stateDir);
-  const selected = items.slice(0, count);
-  if (peek) return selected;
+  if (peek) {
+    const visible = excludeNotices ? items.filter((item) => !isPeerLifecycleNotice(item.envelope)) : items;
+    return visible.slice(0, count);
+  }
   const taken: InboxMessage[] = [];
   for (const item of items) {
-    if (taken.length >= selected.length) break;
+    const isNotice = excludeNotices && isPeerLifecycleNotice(item.envelope);
+    if (!isNotice && taken.length >= count) break;
     if (item.envelope.type === "handoff" && path.dirname(item.path) === path.join(paths.stateDir, "handoffs")) {
       if (claimHandoff(stateDir, item)) taken.push(item);
       continue;
@@ -329,7 +338,7 @@ export function takeInboxMessages(stateDir: string, count = 20, peek = false): I
       throw error;
     }
     item.path = target;
-    taken.push(item);
+    if (!isNotice) taken.push(item);
   }
   return taken;
 }

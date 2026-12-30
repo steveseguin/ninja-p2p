@@ -28,6 +28,7 @@ import {
   defaultNameForRuntime,
   defaultStreamId,
   defaultStreamIdForRuntime,
+  formatCompactInboxMessage,
   getDefaultStateDir,
   getSkillInstallTarget,
   getSkillInstallTargets,
@@ -1079,4 +1080,37 @@ test("parseCliArgs parses set-status with structured work metadata, repeated/csv
       /--ttl/,
     );
   }
+});
+
+test("parseCliArgs parses read --exclude-notices and --compact and formats compact inbox lines", () => {
+  const env = { HOME: "/home/steve" } as NodeJS.ProcessEnv;
+  const parsed = parseCliArgs(["read", "--id", "codex", "--take", "5", "--peek", "--exclude-notices", "--compact"], env);
+  assert.equal(parsed.kind, "read");
+  if (parsed.kind === "read") {
+    assert.equal(parsed.take, 5);
+    assert.equal(parsed.peek, true);
+    assert.equal(parsed.excludeNotices, true);
+    assert.equal(parsed.compact, true);
+  }
+
+  const ts = Date.UTC(2026, 11, 30, 3, 15, 22);
+  const from = { streamId: "ag_ai5090_main", role: "agent", name: "AI-5090", instanceId: "abc" };
+  assert.equal(
+    formatCompactInboxMessage({ v: 1, id: "m1", type: "chat", from, to: null, topic: null, ts, payload: { text: "hello room" } }),
+    "[03:15:22] chat ag_ai5090_main -> room: hello room",
+  );
+  assert.equal(
+    formatCompactInboxMessage({
+      v: 1, id: "m2", type: "event", from, to: null, topic: null, ts,
+      payload: { kind: "file_delivered", name: "patch.diff", savedPath: "/tmp/patch.diff" },
+    }),
+    "[03:15:22] event ag_ai5090_main: file_delivered patch.diff -> /tmp/patch.diff",
+  );
+  assert.equal(
+    formatCompactInboxMessage({
+      v: 1, id: "m3", type: "event", from, to: null, topic: null, ts,
+      payload: { kind: "peer_updated", status: "busy", statusDetail: "Running tests" },
+    }),
+    "[03:15:22] event ag_ai5090_main: peer_updated (busy) — Running tests",
+  );
 });

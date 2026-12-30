@@ -57,6 +57,7 @@ import {
   type AgentPresenceState,
 } from "./agent-state.js";
 import {
+  formatCompactInboxMessage,
   getDefaultStateDir,
   getSkillInstallTarget,
   getSkillInstallTargets,
@@ -224,12 +225,27 @@ async function main(argv: string[]): Promise<void> {
         expiresAt: queued.createdAt + HANDOFF_TTL_MS }, null, 2));
       return;
     }
-    case "read":
+    case "read": {
+      const envelopes = takeInboxMessages(
+        parsed.stateDir,
+        parsed.take,
+        parsed.peek,
+        { excludeNotices: parsed.excludeNotices },
+      ).map((item) => item.envelope);
+      if (parsed.compact) {
+        if (envelopes.length === 0) {
+          console.log("(no messages)");
+        } else {
+          console.log(envelopes.map((envelope) => formatCompactInboxMessage(envelope)).join("\n"));
+        }
+        return;
+      }
       console.log(JSON.stringify({
         stateDir: parsed.stateDir,
-        messages: takeInboxMessages(parsed.stateDir, parsed.take, parsed.peek).map((item) => item.envelope),
+        messages: envelopes,
       }, null, 2));
       return;
+    }
     case "wait":
       await waitForInbox(parsed.stateDir, parsed.timeoutMs, parsed.intervalMs, parsed.includeNotices);
       return;

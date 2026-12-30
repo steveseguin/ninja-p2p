@@ -138,6 +138,11 @@ input:focus-visible,select:focus-visible{outline:none}
 .peer-item .role{display:block;font-size:11px;color:var(--fg2);font-family:var(--font)}
 
 /* Main content */
+#feed-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 16px;border-bottom:1px solid var(--border);background:var(--bg2)}
+.filter-pill{padding:3px 9px;font-size:11px;font-weight:550;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--fg2)}
+.filter-pill:hover{color:var(--fg);background:var(--bg3)}
+.filter-pill.active{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:var(--accent)}
+#inp-filter{margin-left:auto;width:190px;max-width:45%;padding:4px 8px;font-size:12px}
 #feed{position:relative;flex:1;min-height:0}
 #messages{position:absolute;inset:0;overflow-y:auto;padding:14px 18px;display:flex;flex-direction:column;gap:2px}
 #messages:not(:empty)+#empty-state{display:none}
@@ -185,8 +190,11 @@ input:focus-visible,select:focus-visible{outline:none}
 .msg .body{color:var(--fg);overflow-wrap:anywhere;white-space:pre-wrap}
 .msg .body strong{font-weight:650;color:var(--fg)}
 .msg .body em{font-style:italic}
-.msg .body pre.md-pre{margin:6px 0;padding:8px 10px;border-radius:6px;background:var(--bg3);border:1px solid var(--border);overflow-x:auto;font:12px/1.5 var(--font);white-space:pre}
+.msg.hidden-by-filter{display:none}
+.msg .body pre.md-pre{position:relative;margin:6px 0;padding:8px 54px 8px 10px;border-radius:6px;background:var(--bg3);border:1px solid var(--border);overflow-x:auto;font:12px/1.5 var(--font);white-space:pre}
 .msg .body pre.md-pre code{background:none;border:0;padding:0;font-size:inherit}
+.code-copy-btn{position:absolute;top:6px;right:6px;padding:1px 7px;font-size:10px;font-family:var(--sans);border-radius:4px;border:1px solid var(--border2);background:var(--bg2);color:var(--fg2)}
+.code-copy-btn:hover{color:var(--fg);background:var(--bg)}
 .msg .body .mention{display:inline-block;padding:0 4px;border-radius:4px;background:var(--accent-soft);color:var(--accent);font-family:var(--font);font-size:.92em;font-weight:550}
 .msg.type-command .body,.msg.type-command_response .body{font:12px/1.55 var(--font)}
 .msg .meta{color:var(--fg2);font-size:12px;overflow-wrap:anywhere}
@@ -325,6 +333,12 @@ details.asks summary:hover{color:var(--fg)}
 </aside>
 
 <main id="main">
+  <div id="feed-toolbar" aria-label="Message filter">
+    <button type="button" class="filter-pill active" data-filter="all" aria-pressed="true">All</button>
+    <button type="button" class="filter-pill" data-filter="chat" aria-pressed="false">Chat</button>
+    <button type="button" class="filter-pill" data-filter="direct" aria-pressed="false">Direct &amp; @</button>
+    <input id="inp-filter" type="search" placeholder="Filter messages…" autocomplete="off" aria-label="Filter messages">
+  </div>
   <div id="feed">
     <div id="messages" role="log" aria-live="polite" aria-label="Room messages"></div>
     <div id="empty-state">
@@ -377,6 +391,10 @@ details.asks summary:hover{color:var(--fg)}
   let myStreamId = '';
   let myIdentity = null;
   const DASHBOARD_VERSION = '0.3.1';
+  const BASE_TITLE = document.title;
+  let unreadCount = 0;
+  let activeFilter = 'all';
+  let filterQuery = '';
   const peers = new Map(); // streamId -> {uuid, identity, skills, status, connected}
   const peerUuidToStream = new Map();
   const readyUuids = new Set(); // control data channels that have opened
@@ -404,6 +422,8 @@ details.asks summary:hover{color:var(--fg)}
   const peerListEl = $('peer-list');
   const messagesEl = $('messages');
   const btnJumpBottom = $('btn-jump-bottom');
+  const feedToolbar = $('feed-toolbar');
+  const inpFilter = $('inp-filter');
   const chatInput = $('chat-input');
   const chatTarget = $('chat-target');
   const detailsPanel = $('details-panel');
@@ -598,6 +618,27 @@ details.asks summary:hover{color:var(--fg)}
     out = out.replace(/\u0000C(\d+)\u0000/g, (_m, i) => codes[Number(i)] || '');
     out = out.replace(/\u0000B(\d+)\u0000/g, (_m, i) => blocks[Number(i)] || '');
     return out;
+  }
+
+  function messageMatchesFilter(msg, mode, query, ownName, ownStreamId) {
+    const m = mode || 'all';
+    if (m === 'chat' && msg.type !== 'chat') return false;
+    if (m === 'direct') {
+      if (msg.type !== 'chat') return false;
+      const bodyLower = String(msg.body ?? '').toLowerCase();
+      const nameLower = typeof ownName === 'string' ? ownName.trim().toLowerCase() : '';
+      const idLower = typeof ownStreamId === 'string' ? ownStreamId.trim().toLowerCase() : '';
+      const mentioned = Boolean(
+        (nameLower && bodyLower.includes('@' + nameLower)) ||
+        (idLower && bodyLower.includes('@' + idLower))
+      );
+      const isDirect = Boolean(msg.direct || (typeof msg.sender === 'string' && msg.sender.includes(' → ')) || mentioned);
+      if (!isDirect) return false;
+    }
+    const q = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    if (!q) return true;
+    const hay = (String(msg.sender ?? '') + ' ' + String(msg.body ?? '') + ' ' + String(msg.meta ?? '')).toLowerCase();
+    return hay.includes(q);
   }
 
   const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -896,6 +937,25 @@ details.asks summary:hover{color:var(--fg)}
     return true;
   }
 
+  function updateDocumentTitle() {
+    document.title = unreadCount > 0 ? '(' + unreadCount + ') ' + BASE_TITLE : BASE_TITLE;
+  }
+
+  function clearUnreadBadge() {
+    if (unreadCount === 0) return;
+    unreadCount = 0;
+    updateDocumentTitle();
+  }
+
+  function applyFilterToMessages() {
+    const ownName = myIdentity ? myIdentity.name : inpName.value;
+    const nodes = messagesEl.children;
+    for (let i = 0; i < messages.length && i < nodes.length; i += 1) {
+      const show = messageMatchesFilter(messages[i], activeFilter, filterQuery, ownName, myStreamId);
+      nodes[i].classList.toggle('hidden-by-filter', !show);
+    }
+  }
+
   function clearMessages() {
     for (const msg of messages) {
       if (msg.downloadUrl) URL.revokeObjectURL(msg.downloadUrl);
@@ -903,6 +963,7 @@ details.asks summary:hover{color:var(--fg)}
     messages.length = 0;
     messagesEl.innerHTML = '';
     seenMessageIds.clear();
+    clearUnreadBadge();
   }
 
   function renderMessage(msg, before) {
@@ -929,6 +990,32 @@ details.asks summary:hover{color:var(--fg)}
           renderDetails();
         });
       }
+    }
+    for (const pre of div.querySelectorAll('pre.md-pre')) {
+      const codeEl = pre.querySelector('code');
+      if (!codeEl) continue;
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'code-copy-btn';
+      copyBtn.textContent = 'Copy';
+      copyBtn.addEventListener('click', () => {
+        const text = codeEl.textContent || '';
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(text).then(() => {
+            copyBtn.textContent = 'Copied';
+            setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+          }).catch(() => {});
+        }
+      });
+      pre.appendChild(copyBtn);
+    }
+    const ownName = myIdentity ? myIdentity.name : inpName.value;
+    if (!messageMatchesFilter(msg, activeFilter, filterQuery, ownName, myStreamId)) {
+      div.classList.add('hidden-by-filter');
+    }
+    if (msg.type === 'chat' && !msg.self && !msg.replay && document.hidden) {
+      unreadCount += 1;
+      updateDocumentTitle();
     }
     if (msg.downloadUrl) {
       const link = document.createElement('a');
@@ -1718,7 +1805,7 @@ details.asks summary:hover{color:var(--fg)}
               chatText,
               env.ts,
               env.topic ? '[' + env.topic + ']' : undefined,
-              { senderId: sender });
+              { senderId: sender, direct: Boolean(env.to) });
             if (shouldSpeakMessage(env, myStreamId, ttsEnabled)) {
               speakIncomingReply(env.from.name || sender, chatText);
             }
@@ -1779,7 +1866,7 @@ details.asks summary:hover{color:var(--fg)}
               orig.payload?.text || orig.payload?.message || JSON.stringify(orig.payload),
               Number.isFinite(orig.ts) ? orig.ts : Date.now(),
               'earlier',
-              { replay: true, senderId: orig.from.streamId });
+              { replay: true, senderId: orig.from.streamId, direct: Boolean(orig.to) });
             break;
           }
           default:
@@ -2002,7 +2089,7 @@ details.asks summary:hover{color:var(--fg)}
           const target = parts[1];
           const msg = parts.slice(2).join(' ');
           sendEnvelope('chat', { text: msg }, { to: target });
-          addMessage('chat', myIdentity.name + ' → ' + target, msg, Date.now(), undefined, { senderId: myStreamId, self: true });
+          addMessage('chat', myIdentity.name + ' → ' + target, msg, Date.now(), undefined, { senderId: myStreamId, self: true, direct: true });
           return;
         }
         case 'cmd': {
@@ -2099,7 +2186,7 @@ details.asks summary:hover{color:var(--fg)}
     if (!connected) { addMessage('system', 'System', 'Not connected', Date.now()); return; }
     const broadcastTarget = chatTarget.value || null;
     sendEnvelope('chat', { text: text }, broadcastTarget ? { to: broadcastTarget } : undefined);
-    addMessage('chat', myIdentity.name + (broadcastTarget ? ' → ' + broadcastTarget : ''), text, Date.now(), undefined, { senderId: myStreamId, self: true });
+    addMessage('chat', myIdentity.name + (broadcastTarget ? ' → ' + broadcastTarget : ''), text, Date.now(), undefined, { senderId: myStreamId, self: true, direct: Boolean(broadcastTarget) });
   }
 
   // Matches the CLI's default. The receiver rebuilds the file by appending
@@ -2647,6 +2734,25 @@ details.asks summary:hover{color:var(--fg)}
       btnJumpBottom.hidden = true;
     }
   });
+  feedToolbar.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('.filter-pill') : null;
+    if (!btn) return;
+    activeFilter = btn.dataset.filter || 'all';
+    for (const pill of feedToolbar.querySelectorAll('.filter-pill')) {
+      const on = pill === btn;
+      pill.classList.toggle('active', on);
+      pill.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    applyFilterToMessages();
+  });
+  inpFilter.addEventListener('input', () => {
+    filterQuery = inpFilter.value;
+    applyFilterToMessages();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) clearUnreadBadge();
+  });
+  window.addEventListener('focus', clearUnreadBadge);
   $('btn-theme').addEventListener('click', () => {
     const root = document.documentElement;
     const current = root.getAttribute('data-theme') ||

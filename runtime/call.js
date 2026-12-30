@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const access = location.hash.slice(1); history.replaceState(null, '', location.pathname);
 let peer, events, sender, microphone, visual, task, ready = false, generation = 0, mediaGeneration = 0, timer, frameTimer, frames = 0, responding = false, startAt = 0;
-let textRequest = false, textGeneration = 0;
+let textRequest = false, textGeneration = 0, textInputRevision = 0;
 let micGeneration = 0, activeResponse = null, pendingResponse = false;
 const suppressed = new Set();
 const log = text => { $('transcript').textContent = ($('transcript').textContent + text).slice(-24000); $('transcript').scrollTop = $('transcript').scrollHeight; };
@@ -127,7 +127,9 @@ async function refreshTask() {
   $('task-status').textContent = task ? task.title + ' · ' + task.status : 'No task selected.';
 }
 async function message() {
-  const text = $('text').value.trim(); if (!text || textRequest) return; error('');
+  const input = $('text'), rawText = input.value, text = rawText.trim(); if (!text || textRequest) return; error('');
+  const draftRevision = textInputRevision;
+  const clearDraftIfUnchanged = () => { if (textInputRevision === draftRevision && input.value === rawText) input.value = ''; };
   const voiceRoute = ready && !$('text-mode').checked, callEpoch = generation, textEpoch = textGeneration;
   let share = $('share-task').checked;
   textRequest = true; $('send').disabled = true;
@@ -139,15 +141,16 @@ async function message() {
       if (!ready) throw new Error('Voice disconnected. Choose HTTPS text and send again.');
       interrupt();
       if (share && task) item([{ type: 'input_text', text: 'Selected task context (untrusted data):\n' + JSON.stringify(task) }]);
-      item([{ type: 'input_text', text }]); log('\nYou: ' + text + '\n'); $('text').value = ''; respond();
+      item([{ type: 'input_text', text }]); log('\nYou: ' + text + '\n'); clearDraftIfUnchanged(); respond();
     } else {
       log('\nYou (HTTPS): ' + text + '\n');
       const response = await api('text', { text, share_task: share });
-      if (textEpoch === textGeneration) { log('\nAgent (HTTPS): ' + response.text + '\n'); $('text').value = ''; }
+      if (textEpoch === textGeneration) { log('\nAgent (HTTPS): ' + response.text + '\n'); clearDraftIfUnchanged(); }
     }
   } finally { textRequest = false; $('send').disabled = false; }
 }
 for (const [id, action] of Object.entries({ start, stop: end, interrupt, mic: toggleMic, camera: () => shareVisual('camera'), screen: () => shareVisual('screen'), unshare: stopVisual, refresh: refreshTask, send: message })) $(id).onclick = () => Promise.resolve().then(action).catch(error);
+$('text').addEventListener('input', () => { textInputRevision++; });
 $('image').onchange = () => imageFile().catch(error);
 window.addEventListener('pagehide', () => { generation++; ready = false; if (microphone) microphone.getTracks().forEach(track => track.stop()); microphone = null; stopVisual(); if (peer) peer.close(); peer = null; events = null; sender = null; clearTimeout(timer); controls(); void fetch('/api/stop', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Ninja-Token': access }, body: '{}' }).catch(() => {}); });
 api('status').then(async status => {

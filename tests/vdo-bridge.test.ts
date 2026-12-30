@@ -918,3 +918,104 @@ test("a discovery view rejection after teardown is handled without new bridge er
   assert.deepEqual(errors, []);
   assert.equal(bridge.getSDK(), null);
 });
+
+test("updateStatus broadcasts and clears work state and reflects it in getAnnouncePayload", () => {
+  const bridge = makeBridge();
+  const broadcasts: Array<{ type: string; payload: Record<string, unknown> }> = [];
+  (bridge as unknown as { connected: boolean }).connected = true;
+  (bridge as unknown as {
+    bus: { broadcast: (type: string, payload: Record<string, unknown>) => void; getSubscriptions: () => string[] };
+  }).bus = {
+    broadcast(type, payload) {
+      broadcasts.push({ type, payload });
+    },
+    getSubscriptions() {
+      return [];
+    },
+  };
+
+  assert.equal("work" in bridge.getAnnouncePayload(), false);
+
+  const work = {
+    task: "Wiring work presence",
+    repo: "ninja-p2p",
+    branch: "feat/a2a-cli-ergonomics",
+    lane: "cli",
+    owns: ["src/cli.ts"],
+    updatedAt: 1_700_000_000_000,
+    ttlSec: 1800,
+  };
+  bridge.updateStatus("busy", "Wiring work presence", work);
+  assert.deepEqual(bridge.getAnnouncePayload().work, work);
+  assert.equal(broadcasts.length, 1);
+  assert.equal(broadcasts[0].type, "skill_update");
+  assert.deepEqual(broadcasts[0].payload.work, work);
+
+  // Calling updateStatus without work preserves existing work state.
+  bridge.updateStatus("busy", "Running tests");
+  assert.deepEqual(bridge.getAnnouncePayload().work, work);
+  assert.deepEqual(broadcasts[1].payload.work, work);
+
+  // Explicitly passing work: null clears workState and broadcasts work: null so peers clear cache.
+  bridge.updateStatus("idle", "", null);
+  assert.equal("work" in bridge.getAnnouncePayload(), false);
+  assert.equal(bridge.getWorkState(), null);
+  assert.equal(broadcasts[2].payload.work, null);
+});
+
+test("presence validation accepts valid work state and rejects malformed work payloads", () => {
+  const bridge = makeBridge();
+  const { handlers } = wireTestSDK(bridge);
+  bridge.peers.addPeer(other.streamId, "remote_uuid");
+  bridge.peers.updateFromAnnounce(other.streamId, other, { skills: ["review"], status: "idle", topics: [], version: "1" });
+
+  let updates = 0;
+  bridge.bus.on("message:skill_update", () => { updates += 1; });
+
+  for (const type of ["announce", "skill_update"] as const) {
+    for (const badWork of [
+      "not-an-object",
+      [],
+      42,
+      { task: 123 },
+      { repo: true },
+      { owns: "src/cli.ts" },
+      { owns: [123] },
+      { dirty: [null] },
+      { updatedAt: "now" },
+      { updatedAt: Infinity },
+      { ttlSec: -10 },
+      { ttlSec: Number.NaN },
+    ]) {
+      handlers.get("dataReceived")!({
+        detail: { uuid: "remote_uuid", data: createEnvelope(other, type, { status: "busy", work: badWork }) },
+      });
+    }
+  }
+  assert.equal(updates, 0);
+  assert.equal(bridge.peers.getPeer(other.streamId)!.work, null);
+
+  const validWork = {
+    task: "Building release",
+    repo: "ninja-p2p",
+    branch: "main",
+    head: "a582052",
+    lane: "release",
+    owns: ["src/cli.ts", "src/protocol.ts"],
+    dirty: ["src/vdo-bridge.ts"],
+    gpu: "rtx4090",
+    hostBusy: "compiling",
+    updatedAt: 1_700_000_000_000,
+    ttlSec: 900,
+  };
+  handlers.get("dataReceived")!({
+    detail: { uuid: "remote_uuid", data: createEnvelope(other, "announce", { skills: ["review"], status: "busy", topics: [], version: "1", work: validWork }) },
+  });
+  assert.deepEqual(bridge.peers.getPeer(other.streamId)!.work, validWork);
+
+  handlers.get("dataReceived")!({
+    detail: { uuid: "remote_uuid", data: createEnvelope(other, "skill_update", { status: "idle", work: null }) },
+  });
+  assert.equal(updates, 1);
+  assert.equal(bridge.peers.getPeer(other.streamId)!.work, null);
+});

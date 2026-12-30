@@ -20,6 +20,9 @@ import {
   getAgentStatus,
   getPeersReport,
   flushAgentOutbox,
+  isWorkExpired,
+  pathsOverlap,
+  restoreAgentPresence,
   watchOutbox,
   handleSidecarHandoff,
   maybeHandleSidecarCommand,
@@ -27,7 +30,7 @@ import {
   recordPeerNotice,
   SIDECAR_TOPICS,
 } from "../src/cli.js";
-import { getAgentReceipt, getInboxSummary, isPeerLifecycleNotice, listQueuedAgentActions, pruneAgentArchive, queueAgentAction, storeInboxMessage, takeInboxMessages, writeAgentSession, writePeersSnapshot } from "../src/agent-state.js";
+import { getAgentReceipt, getInboxSummary, isPeerLifecycleNotice, listQueuedAgentActions, pruneAgentArchive, queueAgentAction, readAgentPresence, storeInboxMessage, takeInboxMessages, writeAgentPresence, writeAgentSession, writePeersSnapshot } from "../src/agent-state.js";
 import { createEnvelope, type MessageEnvelope, type PeerIdentity } from "../src/protocol.js";
 import { HANDOFF_SKILL, HANDOFF_TTL_MS, readHandoffStatus, storeHandoff, writeHandoffStatus } from "../src/handoff.js";
 import { bytesToBase64, prepareFileTransferFromPath } from "../src/file-transfer.js";
@@ -738,6 +741,7 @@ test("maybeHandleSidecarCommand auto-responds to built-in discovery commands", (
       connected: true,
       status: "idle",
       statusDetail: "",
+      work: null,
       pending: 0,
       queued: 0,
       stale: false,
@@ -1434,6 +1438,298 @@ test("flushAgentOutbox preserves queued send_file action.id as transferId for de
     assert.equal(inbox.length, 1);
     assert.equal((inbox[0].envelope.payload as Record<string, unknown>).kind, "file_delivered");
     assert.equal((inbox[0].envelope.payload as Record<string, unknown>).transferId, queued.id);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("flushAgentOutbox persists work presence, restores on restart, and exposes work in discovery responses", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-work-presence-"));
+  const cliPath = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  try {
+    seedState(dir);
+
+    // Queue via real CLI `set-status --json`.
+    const cliResult = spawnSync(process.execPath, [
+      "--import", "tsx", cliPath,
+      "set-status", "--state-dir", dir,
+      "busy", "Refining CLI",
+      "--repo", "ninja-p2p",
+      "--branch", "feat/work",
+      "--lane", "cli",
+      "--owns", "src/cli.ts,src/cli-lib.ts",
+      "--dirty", "src/protocol.ts",
+      "--gpu", "rtx4090",
+      "--ttl", "1800",
+      "--json",
+    ], { encoding: "utf8", timeout: 5000, windowsHide: true });
+    assert.equal(cliResult.status, 0, cliResult.stderr);
+    const queuedJson = JSON.parse(cliResult.stdout);
+    assert.equal(queuedJson.status, "busy");
+    assert.equal(queuedJson.work.lane, "cli");
+    assert.deepEqual(queuedJson.work.owns, ["src/cli.ts", "src/cli-lib.ts"]);
+
+    const bridge = makeBridge();
+    const sent: MessageEnvelope[] = [];
+    bridge.bus.setSendDataFn((data) => {
+      sent.push(data as MessageEnvelope);
+      return true;
+    });
+    bridge.peers.addPeer(other.streamId, "uuid_other");
+
+    flushAgentOutbox(bridge, dir);
+    assert.equal(listQueuedAgentActions(dir).length, 0);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].type, "skill_update");
+    assert.equal((sent[0].payload as Record<string, unknown>).status, "busy");
+    assert.equal(((sent[0].payload as Record<string, unknown>).work as { lane: string }).lane, "cli");
+
+    const saved = readAgentPresence(dir);
+    assert.ok(saved);
+    assert.equal(saved.status, "busy");
+    assert.equal(saved.statusDetail, "Refining CLI");
+    assert.equal(saved.work?.lane, "cli");
+    assert.deepEqual(saved.work?.owns, ["src/cli.ts", "src/cli-lib.ts"]);
+
+    // Discovery commands `status` and `profile` expose structured `work`.
+    const statusResp = buildSidecarCommandResponse(bridge, dir, "status");
+    assert.equal((statusResp.result as Record<string, unknown>).status, "busy");
+    assert.deepEqual((statusResp.result as Record<string, unknown>).work, saved.work);
+    const profileResp = buildSidecarCommandResponse(bridge, dir, "profile");
+    assert.deepEqual((profileResp.result as Record<string, unknown>).work, saved.work);
+
+    // Sidecar restart restores status, statusDetail, and work from presence.json.
+    const restarted = new VDOBridge({
+      room: "ai-room",
+      streamId: me.streamId,
+      identity: { streamId: me.streamId, role: me.role, name: me.name },
+      password: false,
+    });
+    const restored = restoreAgentPresence(restarted, dir);
+    assert.ok(restored);
+    const announce = restarted.getAnnouncePayload();
+    assert.equal(announce.status, "busy");
+    assert.equal(announce.statusDetail, "Refining CLI");
+    assert.deepEqual(announce.work, saved.work);
+
+    // A subsequent status update without work preserves existing work, and --clear wipes it.
+    queueAgentAction(dir, { kind: "status", status: "busy", detail: "Still running tests" });
+    flushAgentOutbox(bridge, dir);
+    assert.equal(readAgentPresence(dir)?.work?.lane, "cli");
+    assert.equal(readAgentPresence(dir)?.statusDetail, "Still running tests");
+
+    queueAgentAction(dir, { kind: "status", status: "idle", detail: "", work: null });
+    flushAgentOutbox(bridge, dir);
+    assert.equal(readAgentPresence(dir)?.status, "idle");
+    assert.equal(readAgentPresence(dir)?.work, null);
+    assert.equal((sent[sent.length - 1].payload as Record<string, unknown>).work, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pathsOverlap normalizes slashes, prefixes, and avoids sibling false positives", () => {
+  assert.equal(pathsOverlap("src/cli.ts", "src/cli.ts"), true);
+  assert.equal(pathsOverlap("./src\\cli.ts", "src/cli.ts"), true);
+  assert.equal(pathsOverlap("src/", "src/cli.ts"), true);
+  assert.equal(pathsOverlap("src/cli.ts", "src"), true);
+  assert.equal(pathsOverlap("a/b//c/", "./a/b/c/d.ts"), true);
+  assert.equal(pathsOverlap("src/cli", "src/cli-lib.ts"), false);
+  assert.equal(pathsOverlap("docs/cli.md", "src/cli.ts"), false);
+  assert.equal(pathsOverlap("", "src/cli.ts"), false);
+});
+
+test("getPeersReport and formatPeersTable detect TTL expiry, owns/dirty overlaps, repo isolation, and self conflicts", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-peers-conflicts-"));
+  try {
+    const now = Date.now();
+    writeAgentSession(dir, {
+      pid: process.pid,
+      room: "fleet-room",
+      streamId: "ag_local",
+      name: "AG Local",
+      role: "agent",
+      stateDir: dir,
+      connected: true,
+      startedAt: now - 10_000,
+      updatedAt: now,
+      skills: ["sidecar"],
+      topics: ["events"],
+      agentProfile: null,
+      sharedFolders: [],
+    });
+
+    // Self holds an active claim on src/cli.ts in ninja-p2p.
+    writeAgentPresence(dir, {
+      status: "busy",
+      statusDetail: "Editing CLI",
+      work: {
+        task: "Editing CLI",
+        repo: "ninja-p2p",
+        branch: "feat/a2a-cli-ergonomics",
+        lane: "cli",
+        owns: ["src/cli.ts"],
+        updatedAt: now - 60_000,
+        ttlSec: 1800,
+      },
+      updatedAt: now - 60_000,
+    });
+
+    writePeersSnapshot(dir, [
+      {
+        streamId: "ag_cloud",
+        name: "AG Cloud",
+        role: "agent",
+        status: "busy",
+        statusDetail: "Working on src",
+        agentProfile: { runtime: "antigravity" },
+        connected: true,
+        connectedAt: now - 5_000,
+        lastSeenAt: now - 1_000,
+        work: {
+          task: "Refactoring src",
+          repo: "ninja-p2p",
+          branch: "feat/a2a-cli-ergonomics",
+          lane: "refactor",
+          owns: ["./src/"],
+          dirty: ["docs/cli.md"],
+          gpu: "a100",
+          updatedAt: now - 30_000,
+          ttlSec: 1800,
+        },
+      },
+      {
+        streamId: "ag_macbook",
+        name: "MacBook AG",
+        role: "agent",
+        status: "busy",
+        statusDetail: "Dirty docs",
+        agentProfile: { runtime: "codex" },
+        connected: true,
+        connectedAt: now - 5_000,
+        lastSeenAt: now - 2_000,
+        work: {
+          repo: "ninja-p2p",
+          lane: "docs",
+          owns: ["docs/cli.md"],
+          dirty: ["src/cli.ts"],
+          updatedAt: now - 20_000,
+          ttlSec: 1800,
+        },
+      },
+      {
+        // Different repo -> must NOT conflict with ninja-p2p peers.
+        streamId: "ag_other_repo",
+        name: "Other Repo",
+        role: "agent",
+        status: "busy",
+        statusDetail: "Other repo",
+        connected: true,
+        connectedAt: now - 5_000,
+        lastSeenAt: now - 2_000,
+        work: {
+          repo: "vdo-ninja-sdk",
+          lane: "sdk",
+          owns: ["src/cli.ts"],
+          updatedAt: now - 10_000,
+          ttlSec: 1800,
+        },
+      },
+      {
+        // Expired TTL -> marked workExpired and must NOT trigger conflicts.
+        streamId: "ag_expired",
+        name: "Expired Peer",
+        role: "agent",
+        status: "busy",
+        statusDetail: "Old claim",
+        connected: true,
+        connectedAt: now - 5_000,
+        lastSeenAt: now - 2_000,
+        work: {
+          repo: "ninja-p2p",
+          lane: "stale",
+          owns: ["src/cli.ts"],
+          updatedAt: now - 200_000,
+          ttlSec: 60,
+        },
+      },
+      {
+        // Offline peer -> must NOT trigger conflicts.
+        streamId: "ag_offline",
+        name: "Offline Peer",
+        role: "agent",
+        status: "offline",
+        statusDetail: "",
+        connected: false,
+        connectedAt: now - 50_000,
+        lastSeenAt: now - 40_000,
+        work: {
+          repo: "ninja-p2p",
+          owns: ["src/cli.ts"],
+          updatedAt: now - 10_000,
+          ttlSec: 1800,
+        },
+      },
+    ]);
+
+    assert.equal(isWorkExpired({ updatedAt: now - 61_000, ttlSec: 60 }, now), true);
+    assert.equal(isWorkExpired({ updatedAt: now - 59_000, ttlSec: 60 }, now), false);
+    assert.equal(isWorkExpired({ updatedAt: now - 999_999 }, now), false);
+
+    const report = getPeersReport(dir, now);
+    assert.equal(report.self.workExpired, false);
+    assert.equal(report.self.work?.lane, "cli");
+
+    const expiredPeer = report.peers.find((p) => p.streamId === "ag_expired")!;
+    assert.equal(expiredPeer.workExpired, true);
+    const cloudPeer = report.peers.find((p) => p.streamId === "ag_cloud")!;
+    assert.equal(cloudPeer.workExpired, false);
+
+    // Expected conflicts:
+    // 1. ag_cloud owns "src" vs ag_local (self) owns "src/cli.ts" -> owns_overlap
+    // 2. ag_cloud owns "src" vs ag_macbook dirty "src/cli.ts" -> owns_dirty_overlap
+    // 3. ag_macbook owns "docs/cli.md" vs ag_cloud dirty "docs/cli.md" -> owns_dirty_overlap
+    // 4. ag_local (self) owns "src/cli.ts" vs ag_macbook dirty "src/cli.ts" -> owns_dirty_overlap
+    // None from ag_other_repo, ag_expired, or ag_offline.
+    assert.deepEqual(report.conflicts, [
+      {
+        kind: "owns_overlap",
+        repo: "ninja-p2p",
+        pathA: "src",
+        pathB: "src/cli.ts",
+        peers: ["ag_cloud", "ag_local"],
+      },
+      {
+        kind: "owns_dirty_overlap",
+        repo: "ninja-p2p",
+        pathA: "src",
+        pathB: "src/cli.ts",
+        peers: ["ag_cloud", "ag_macbook"],
+      },
+      {
+        kind: "owns_dirty_overlap",
+        repo: "ninja-p2p",
+        pathA: "docs/cli.md",
+        pathB: "docs/cli.md",
+        peers: ["ag_macbook", "ag_cloud"],
+      },
+      {
+        kind: "owns_dirty_overlap",
+        repo: "ninja-p2p",
+        pathA: "src/cli.ts",
+        pathB: "src/cli.ts",
+        peers: ["ag_local", "ag_macbook"],
+      },
+    ]);
+
+    const table = formatPeersTable(report, now);
+    assert.match(table, /self work: \[cli\] ninja-p2p@feat\/a2a-cli-ergonomics \| owns:src\/cli\.ts/);
+    assert.match(table, /WORK \/ LANE\s+OWNS \/ GPU/);
+    assert.match(table, /\[expired\]/);
+    assert.match(table, /gpu:a100/);
+    assert.match(table, /CONFLICTS:/);
+    assert.match(table, /\[owns_overlap\] ag_cloud \(src\) <-> ag_local \(src\/cli\.ts\)/);
+    assert.match(table, /\[owns_dirty_overlap\] ag_local \(src\/cli\.ts\) <-> ag_macbook \(src\/cli\.ts\)/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

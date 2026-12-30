@@ -23,8 +23,10 @@ import { callMailbox, loadMailboxConfig } from "./mailbox.js";
 import {
   createEnvelope,
   envelopeToWire,
+  isValidAgentWorkState,
   type AgentAsk,
   type AgentProfile,
+  type AgentWorkState,
   type AnnouncePayload,
   type FileAckPayload,
   type FileChunkPayload,
@@ -41,6 +43,7 @@ import {
   listQueuedAgentActions,
   prepareQueuedAgentEnvelope,
   queueAgentAction,
+  readAgentPresence,
   readAgentSession,
   readPeersSnapshot,
   removeQueuedAgentAction,
@@ -48,8 +51,10 @@ import {
   takeInboxMessages,
   getAgentReceipt,
   pruneAgentArchive,
+  writeAgentPresence,
   writeAgentSession,
   writePeersSnapshot,
+  type AgentPresenceState,
 } from "./agent-state.js";
 import {
   getDefaultStateDir,
@@ -168,6 +173,31 @@ async function main(argv: string[]): Promise<void> {
     case "status":
       console.log(JSON.stringify(getAgentStatus(parsed.stateDir), null, 2));
       return;
+    case "set-status": {
+      const queued = queueAgentAction(parsed.stateDir, {
+        kind: "status",
+        status: parsed.status,
+        detail: parsed.detail,
+        ...(parsed.work !== undefined ? { work: parsed.work } : {}),
+      });
+      if (parsed.json) {
+        console.log(JSON.stringify({
+          id: queued.id,
+          stateDir: parsed.stateDir,
+          status: parsed.status,
+          detail: parsed.detail,
+          ...(parsed.work !== undefined ? { work: parsed.work } : {}),
+        }, null, 2));
+      } else {
+        const suffix = parsed.work === null
+          ? " (cleared work)"
+          : parsed.work
+            ? ` (work${parsed.work.lane ? ` lane=${parsed.work.lane}` : ""}${parsed.work.owns?.length ? ` owns=${parsed.work.owns.length}` : ""})`
+            : "";
+        console.log(`queued status ${queued.id}: ${parsed.status}${parsed.detail ? ` — ${parsed.detail}` : ""}${suffix} in ${parsed.stateDir}`);
+      }
+      return;
+    }
     case "peers": {
       const report = getPeersReport(parsed.stateDir);
       console.log(parsed.json ? JSON.stringify(report, null, 2) : formatPeersTable(report));
@@ -683,6 +713,7 @@ function stopAgent(stateDir: string): void {
 
 export function getAgentStatus(stateDir: string): Record<string, unknown> {
   const session = readAgentSession(stateDir);
+  const presence = readAgentPresence(stateDir);
   const inbox = getInboxSummary(stateDir);
   const peers = readPeersSnapshot(stateDir);
   const pid = session?.pid ?? null;
@@ -696,6 +727,9 @@ export function getAgentStatus(stateDir: string): Record<string, unknown> {
     connected: running && inbox.connected,
     transport: session?.transport ?? "webrtc",
     stale: inbox.stale,
+    status: presence?.status ?? null,
+    statusDetail: presence?.statusDetail ?? "",
+    work: presence?.work ?? null,
     pending: inbox.pending,
     queued: inbox.queued,
     peersKnown: inbox.peersKnown,
@@ -713,6 +747,14 @@ export function getAgentStatus(stateDir: string): Record<string, unknown> {
   };
 }
 
+export type PeerWorkConflict = {
+  kind: "owns_overlap" | "owns_dirty_overlap";
+  repo: string | null;
+  pathA: string;
+  pathB: string;
+  peers: [string, string];
+};
+
 export type PeerRosterEntry = {
   streamId: string;
   name: string;
@@ -725,6 +767,8 @@ export type PeerRosterEntry = {
   model: string;
   connectedAt: number | null;
   lastSeenAt: number | null;
+  work: AgentWorkState | null;
+  workExpired: boolean;
 };
 
 export type PeersReport = {
@@ -737,14 +781,136 @@ export type PeersReport = {
     connected: boolean;
     stale: boolean;
     state: "live" | "stale" | "stopped";
+    work: AgentWorkState | null;
+    workExpired: boolean;
   };
   onlineCount: number;
   knownCount: number;
   peers: PeerRosterEntry[];
+  conflicts: PeerWorkConflict[];
 };
 
-export function getPeersReport(stateDir: string): PeersReport {
+export function normalizeWorkPath(raw: string): string {
+  let normalized = raw.trim().replace(/\\/g, "/").replace(/\/+/g, "/");
+  while (normalized.startsWith("./")) normalized = normalized.slice(2);
+  while (normalized.length > 1 && normalized.endsWith("/")) normalized = normalized.slice(0, -1);
+  return normalized;
+}
+
+export function pathsOverlap(a: string, b: string): boolean {
+  const na = normalizeWorkPath(a);
+  const nb = normalizeWorkPath(b);
+  if (!na || !nb) return false;
+  return na === nb || na.startsWith(`${nb}/`) || nb.startsWith(`${na}/`);
+}
+
+export function isWorkExpired(work: AgentWorkState | null | undefined, nowMs: number = Date.now()): boolean {
+  if (!work) return false;
+  if (typeof work.ttlSec !== "number" || !Number.isFinite(work.ttlSec) || work.ttlSec <= 0) return false;
+  if (typeof work.updatedAt !== "number" || !Number.isFinite(work.updatedAt)) return false;
+  return nowMs > work.updatedAt + work.ttlSec * 1000;
+}
+
+export function detectPeerWorkConflicts(
+  peers: PeerRosterEntry[],
+  self?: { streamId: string; work: AgentWorkState | null; workExpired: boolean },
+): PeerWorkConflict[] {
+  type ActiveClaim = {
+    streamId: string;
+    repo: string | null;
+    owns: string[];
+    dirty: string[];
+  };
+  const claims = new Map<string, ActiveClaim>();
+  const addClaim = (streamId: string, work: AgentWorkState | null, expired: boolean): void => {
+    if (!work || expired) return;
+    const owns = [...new Set((work.owns ?? []).map(normalizeWorkPath).filter(Boolean))];
+    const dirty = [...new Set((work.dirty ?? []).map(normalizeWorkPath).filter(Boolean))];
+    if (owns.length === 0 && dirty.length === 0) return;
+    claims.set(streamId, {
+      streamId,
+      repo: work.repo?.trim() || null,
+      owns,
+      dirty,
+    });
+  };
+
+  for (const peer of peers) {
+    if (peer.online) {
+      addClaim(peer.streamId, peer.work, peer.workExpired);
+    }
+  }
+  if (self) {
+    addClaim(self.streamId, self.work, self.workExpired);
+  }
+
+  const active = [...claims.values()].sort((a, b) => a.streamId.localeCompare(b.streamId));
+  const conflicts: PeerWorkConflict[] = [];
+  const seen = new Set<string>();
+  const pushConflict = (conflict: PeerWorkConflict): void => {
+    const key = JSON.stringify([conflict.kind, conflict.repo, conflict.peers[0], conflict.pathA, conflict.peers[1], conflict.pathB]);
+    if (seen.has(key)) return;
+    seen.add(key);
+    conflicts.push(conflict);
+  };
+
+  for (let i = 0; i < active.length; i += 1) {
+    const a = active[i];
+    for (let j = i + 1; j < active.length; j += 1) {
+      const b = active[j];
+      if (a.repo && b.repo && a.repo !== b.repo) continue;
+      const repo = a.repo ?? b.repo ?? null;
+
+      for (const pathA of a.owns) {
+        for (const pathB of b.owns) {
+          if (pathsOverlap(pathA, pathB)) {
+            pushConflict({
+              kind: "owns_overlap",
+              repo,
+              pathA,
+              pathB,
+              peers: [a.streamId, b.streamId],
+            });
+          }
+        }
+      }
+
+      for (const pathA of a.owns) {
+        for (const pathB of b.dirty) {
+          if (pathsOverlap(pathA, pathB)) {
+            pushConflict({
+              kind: "owns_dirty_overlap",
+              repo,
+              pathA,
+              pathB,
+              peers: [a.streamId, b.streamId],
+            });
+          }
+        }
+      }
+
+      for (const pathB of b.owns) {
+        for (const pathA of a.dirty) {
+          if (pathsOverlap(pathB, pathA)) {
+            pushConflict({
+              kind: "owns_dirty_overlap",
+              repo,
+              pathA: pathB,
+              pathB: pathA,
+              peers: [b.streamId, a.streamId],
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return conflicts;
+}
+
+export function getPeersReport(stateDir: string, nowMs: number = Date.now()): PeersReport {
   const session = readAgentSession(stateDir);
+  const presence = readAgentPresence(stateDir);
   const inbox = session ? getInboxSummary(stateDir) : null;
   const pid = session?.pid ?? null;
   const running = pid !== null && isPidRunning(pid);
@@ -762,6 +928,8 @@ export function getPeersReport(stateDir: string): PeersReport {
       : null;
     const reportedConnected = record.connected === true;
     const online = state === "live" && reportedConnected;
+    const work = record.work && isValidAgentWorkState(record.work) ? record.work : null;
+    const workExpired = isWorkExpired(work, nowMs);
     peers.push({
       streamId: typeof record.streamId === "string" ? record.streamId : "unknown",
       name: typeof record.name === "string" ? record.name : (typeof record.streamId === "string" ? record.streamId : "unknown"),
@@ -774,31 +942,82 @@ export function getPeersReport(stateDir: string): PeersReport {
       model: typeof profile?.model === "string" ? profile.model : "",
       connectedAt: typeof record.connectedAt === "number" ? record.connectedAt : null,
       lastSeenAt: typeof record.lastSeenAt === "number" ? record.lastSeenAt : null,
+      work,
+      workExpired,
     });
   }
   peers.sort((a, b) => Number(b.online) - Number(a.online) || a.streamId.localeCompare(b.streamId));
+  const selfStreamId = session?.streamId ?? inbox?.streamId ?? path.basename(stateDir);
+  const selfWork = presence?.work ?? null;
+  const selfWorkExpired = isWorkExpired(selfWork, nowMs);
+  const conflicts = detectPeerWorkConflicts(peers, {
+    streamId: selfStreamId,
+    work: selfWork,
+    workExpired: selfWorkExpired,
+  });
   return {
     stateDir,
     room: session?.room ?? inbox?.room ?? "",
     self: {
-      streamId: session?.streamId ?? inbox?.streamId ?? path.basename(stateDir),
+      streamId: selfStreamId,
       pid,
       running,
       connected,
       stale,
       state,
+      work: selfWork,
+      workExpired: selfWorkExpired,
     },
     onlineCount: peers.filter((p) => p.online).length,
     knownCount: peers.length,
     peers,
+    conflicts,
   };
+}
+
+function formatWorkLaneCell(work: AgentWorkState | null, expired: boolean): string {
+  if (!work) return "-";
+  const parts: string[] = [];
+  if (work.lane) parts.push(`[${work.lane}]`);
+  if (work.repo && work.branch) parts.push(`${work.repo}@${work.branch}`);
+  else if (work.repo) parts.push(work.repo);
+  else if (work.branch) parts.push(work.branch);
+  if (parts.length === 0 && work.task) {
+    parts.push(work.task.length > 32 ? `${work.task.slice(0, 29)}...` : work.task);
+  }
+  if (expired) parts.push("[expired]");
+  return parts.join(" ") || "-";
+}
+
+function formatWorkResourcesCell(work: AgentWorkState | null): string {
+  if (!work) return "-";
+  const parts: string[] = [];
+  if (work.owns && work.owns.length > 0) {
+    parts.push(`owns:${work.owns.slice(0, 2).join(",")}${work.owns.length > 2 ? `,+${work.owns.length - 2}` : ""}`);
+  }
+  if (work.dirty && work.dirty.length > 0) {
+    parts.push(`dirty:${work.dirty.slice(0, 2).join(",")}${work.dirty.length > 2 ? `,+${work.dirty.length - 2}` : ""}`);
+  }
+  if (work.gpu) parts.push(`gpu:${work.gpu}`);
+  if (work.hostBusy) parts.push(`host:${work.hostBusy}`);
+  return parts.join(" ") || "-";
 }
 
 export function formatPeersTable(report: PeersReport, nowMs: number = Date.now()): string {
   const roomLabel = report.room || "(none)";
   const header = `self: ${report.self.streamId} | room: ${roomLabel} | sidecar: ${report.self.state}${report.self.state === "live" && !report.self.connected ? " (connecting)" : ""} | peers: ${report.onlineCount} online / ${report.knownCount} known`;
+  const output: string[] = [header];
+  if (report.self.work) {
+    const laneText = formatWorkLaneCell(report.self.work, report.self.workExpired);
+    const resText = formatWorkResourcesCell(report.self.work);
+    const selfParts = [laneText !== "-" ? laneText : "", resText !== "-" ? resText : ""].filter(Boolean);
+    if (selfParts.length > 0) {
+      output.push(`self work: ${selfParts.join(" | ")}`);
+    }
+  }
   if (report.peers.length === 0) {
-    return `${header}\nNo peers checked into this room yet.`;
+    output.push("No peers checked into this room yet.");
+    return output.join("\n");
   }
   const formatAgo = (ts: number | null): string => {
     if (!ts) return "-";
@@ -807,20 +1026,44 @@ export function formatPeersTable(report: PeersReport, nowMs: number = Date.now()
     if (sec < 3600) return `${Math.round(sec / 60)}m ago`;
     return `${Math.round(sec / 3600)}h ago`;
   };
+  const showWorkColumns = report.peers.some((p) => p.work !== null);
   const rows = [
-    ["ID", "STATE", "NAME", "RUNTIME", "STATUS", "LAST SEEN"],
-    ...report.peers.map((p) => [
-      p.streamId,
-      p.online ? "online" : (report.self.state === "live" ? "offline" : report.self.state),
-      p.name,
-      p.runtime || "-",
-      p.statusDetail ? `${p.status}: ${p.statusDetail}` : p.status,
-      formatAgo(p.lastSeenAt),
-    ]),
+    showWorkColumns
+      ? ["ID", "STATE", "NAME", "RUNTIME", "STATUS", "LAST SEEN", "WORK / LANE", "OWNS / GPU"]
+      : ["ID", "STATE", "NAME", "RUNTIME", "STATUS", "LAST SEEN"],
+    ...report.peers.map((p) => {
+      const base = [
+        p.streamId,
+        p.online ? "online" : (report.self.state === "live" ? "offline" : report.self.state),
+        p.name,
+        p.runtime || "-",
+        p.statusDetail ? `${p.status}: ${p.statusDetail}` : p.status,
+        formatAgo(p.lastSeenAt),
+      ];
+      if (showWorkColumns) {
+        base.push(formatWorkLaneCell(p.work, p.workExpired), formatWorkResourcesCell(p.work));
+      }
+      return base;
+    }),
   ];
   const widths = rows[0].map((_, col) => Math.max(...rows.map((row) => row[col].length)));
   const lines = rows.map((row) => row.map((cell, col) => cell.padEnd(widths[col])).join("  ").trimEnd());
-  return [header, ...lines].join("\n");
+  output.push(...lines);
+  if (report.conflicts.length > 0) {
+    output.push("CONFLICTS:");
+    for (const conflict of report.conflicts) {
+      const repoSuffix = conflict.repo ? ` [${conflict.repo}]` : "";
+      output.push(`  [${conflict.kind}] ${conflict.peers[0]} (${conflict.pathA}) <-> ${conflict.peers[1]} (${conflict.pathB})${repoSuffix}`);
+    }
+  }
+  return output.join("\n");
+}
+
+export function restoreAgentPresence(bridge: VDOBridge, stateDir: string): AgentPresenceState | null {
+  const saved = readAgentPresence(stateDir);
+  if (!saved) return null;
+  bridge.updateStatus(saved.status, saved.statusDetail, saved.work);
+  return saved;
 }
 
 async function runAgent(options: CliCommonOptions): Promise<void> {
@@ -891,6 +1134,7 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
     updatedAt: Date.now(),
   });
 
+  restoreAgentPresence(bridge, options.stateDir);
   await bridge.connect();
   syncSession(true);
   console.log(`agent ready: ${options.streamId} -> ${options.stateDir}`);
@@ -911,6 +1155,7 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
       topics: announce.topics,
       version: announce.version,
       profile: announce.agent ?? null,
+      work: announce.work ?? null,
       requestExamples: buildRequestExamples(streamId, announce.agent?.asks ?? SIDECAR_DISCOVERY_ASKS),
     });
     if (notice) {
@@ -949,6 +1194,7 @@ async function runAgent(options: CliCommonOptions): Promise<void> {
       status: payload.status ?? "online",
       statusDetail: payload.statusDetail ?? "",
       profile: payload.agent ?? null,
+      work: bridge.peers.getPeer(envelope.from.streamId)?.work ?? null,
       requestExamples: buildRequestExamples(envelope.from.streamId, payload.agent?.asks ?? SIDECAR_DISCOVERY_ASKS),
     });
     if (notice) {
@@ -1290,9 +1536,17 @@ export function flushAgentOutbox(bridge: VDOBridge, stateDir: string): void {
         case "event":
           bridge.publishEvent(item.action.topic, item.action.eventKind, item.action.data);
           break;
-        case "status":
-          bridge.updateStatus(item.action.status, item.action.detail);
+        case "status": {
+          bridge.updateStatus(item.action.status, item.action.detail, item.action.work);
+          const announce = bridge.getAnnouncePayload();
+          writeAgentPresence(stateDir, {
+            status: announce.status,
+            statusDetail: announce.statusDetail ?? "",
+            work: announce.work ?? null,
+            updatedAt: Date.now(),
+          });
           break;
+        }
       }
     } catch (error) {
       if (direct && "target" in item.action) {
@@ -1593,6 +1847,7 @@ export function buildSidecarCommandResponse(
           room: inbox.room,
           identity,
           profile,
+          work: announce.work ?? null,
         },
       };
     case "capabilities":
@@ -1619,6 +1874,7 @@ export function buildSidecarCommandResponse(
           connected: bridge.isConnected(),
           status: announce.status,
           statusDetail: announce.statusDetail ?? "",
+          work: announce.work ?? null,
           pending: inbox.pending,
           queued: inbox.queued,
           stale: inbox.stale,

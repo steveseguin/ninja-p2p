@@ -16,10 +16,12 @@ import { MessageBus, type MessageBusOptions } from "./message-bus.js";
 import { PeerRegistry } from "./peer-registry.js";
 import {
   type AgentProfile,
+  type AgentWorkState,
   createEnvelope,
   createInstanceId,
   envelopeToWire,
   type FileOfferPayload,
+  isValidAgentWorkState,
   parseEnvelope,
   type AnnouncePayload,
   type MessageEnvelope,
@@ -39,6 +41,7 @@ function isValidPresencePayload(value: unknown): boolean {
     fields.every(field => item[field] == null || typeof item[field] === "string");
   if (!isRecord(value) || !strings(value.skills) || !strings(value.topics) ||
       !textFields(value, ["status", "statusDetail", "version"])) return false;
+  if (value.work != null && !isValidAgentWorkState(value.work)) return false;
   const agent = value.agent;
   if (agent == null) return true;
   if (!isRecord(agent) || !strings(agent.can) ||
@@ -116,6 +119,7 @@ export class VDOBridge extends EventEmitter {
   private skills: string[];
   private status = "idle";
   private statusDetail = "";
+  private workState: AgentWorkState | null = null;
   private version = readPackageVersion();
   private agentProfile: AgentProfile | undefined;
   // Track each view attempt so a late rejection cannot retire its replacement.
@@ -359,11 +363,21 @@ export class VDOBridge extends EventEmitter {
     this.broadcastSkillUpdate();
   }
 
-  /** Update status and broadcast the change. */
-  updateStatus(status: string, detail?: string): void {
+  /** Update status and optional passive work state, then broadcast the change. */
+  updateStatus(status: string, detail?: string, work?: AgentWorkState | null): void {
     this.status = status;
     this.statusDetail = detail ?? "";
-    this.broadcastSkillUpdate();
+    let explicitClearWork = false;
+    if (work !== undefined) {
+      explicitClearWork = work === null;
+      this.workState = work;
+    }
+    this.broadcastSkillUpdate(explicitClearWork);
+  }
+
+  /** Return the current passive work state advertised by this bridge. */
+  getWorkState(): AgentWorkState | null {
+    return this.workState;
   }
 
   /** Update the advertised agent profile and broadcast the change. */
@@ -374,7 +388,7 @@ export class VDOBridge extends EventEmitter {
 
   /** Get current announce payload. */
   getAnnouncePayload(): AnnouncePayload {
-    return {
+    const payload: AnnouncePayload = {
       skills: this.skills,
       status: this.status,
       statusDetail: this.statusDetail,
@@ -382,6 +396,10 @@ export class VDOBridge extends EventEmitter {
       topics: this.bus.getSubscriptions(),
       agent: this.agentProfile,
     };
+    if (this.workState !== null) {
+      payload.work = this.workState;
+    }
+    return payload;
   }
 
   // ── Convenience Methods ──────────────────────────────────────────────────
@@ -892,14 +910,20 @@ export class VDOBridge extends EventEmitter {
     }
   }
 
-  private broadcastSkillUpdate(): void {
+  private broadcastSkillUpdate(explicitClearWork = false): void {
     if (!this.connected) return;
-    this.bus.broadcast("skill_update", {
+    const payload: SkillUpdatePayload = {
       skills: this.skills,
       status: this.status,
       statusDetail: this.statusDetail,
       agent: this.agentProfile,
-    } satisfies SkillUpdatePayload);
+    };
+    if (this.workState !== null) {
+      payload.work = this.workState;
+    } else if (explicitClearWork) {
+      payload.work = null;
+    }
+    this.bus.broadcast("skill_update", payload);
   }
 
   /**

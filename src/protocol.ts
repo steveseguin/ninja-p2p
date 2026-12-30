@@ -216,6 +216,20 @@ export type MessageEnvelope = {
   payload: unknown;
 };
 
+export type AgentWorkState = {
+  task?: string;
+  repo?: string;
+  branch?: string;
+  head?: string;
+  lane?: string;
+  owns?: string[];
+  dirty?: string[];
+  gpu?: string;
+  hostBusy?: string;
+  updatedAt: number;
+  ttlSec?: number;
+};
+
 export type AnnouncePayload = {
   skills: string[];
   status: string;
@@ -223,6 +237,7 @@ export type AnnouncePayload = {
   version: string;
   topics: string[];
   agent?: AgentProfile;
+  work?: AgentWorkState | null;
 };
 
 export type SkillUpdatePayload = {
@@ -230,6 +245,7 @@ export type SkillUpdatePayload = {
   status: string;
   statusDetail?: string;
   agent?: AgentProfile;
+  work?: AgentWorkState | null;
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -293,6 +309,28 @@ export function isValidEnvelope(data: unknown): data is MessageEnvelope {
 
 function isBoundedText(value: unknown, maxLength: number): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= maxLength && !value.includes("\0");
+}
+
+/** Gently validate structured passive work-presence metadata. */
+export function isValidAgentWorkState(value: unknown): value is AgentWorkState {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const work = value as Record<string, unknown>;
+  for (const field of ["task", "repo", "branch", "head", "lane", "gpu", "hostBusy"]) {
+    if (work[field] != null && typeof work[field] !== "string") return false;
+  }
+  for (const field of ["owns", "dirty"]) {
+    const list = work[field];
+    if (list != null && (!Array.isArray(list) || !list.every((entry) => typeof entry === "string"))) {
+      return false;
+    }
+  }
+  if (work.updatedAt != null && (typeof work.updatedAt !== "number" || !Number.isFinite(work.updatedAt))) {
+    return false;
+  }
+  if (work.ttlSec != null && (typeof work.ttlSec !== "number" || !Number.isFinite(work.ttlSec) || work.ttlSec < 0)) {
+    return false;
+  }
+  return true;
 }
 
 /** Parse raw data received from a data channel into an envelope. Returns null on failure. */

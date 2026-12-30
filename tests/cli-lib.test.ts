@@ -999,3 +999,84 @@ test("--env-file enforces precedence: CLI args > env-file > ambient process.env"
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("parseCliArgs parses set-status with structured work metadata, repeated/csv lists, --clear, and validation", () => {
+  const env = { HOME: "/home/steve", NINJA_ROOM: "ambient-room" } as NodeJS.ProcessEnv;
+
+  assert.match(helpText(), /ninja-p2p set-status --id codex busy/);
+
+  // Full work metadata with both CSV and repeated --owns / --dirty; NINJA_ROOM does not hijack routing.
+  const full = parseCliArgs([
+    "set-status",
+    "--id", "codex",
+    "busy",
+    "Implement", "work", "presence",
+    "--repo", "ninja-p2p",
+    "--branch", "feat/a2a-cli-ergonomics",
+    "--head", "a582052",
+    "--lane", "cli-core",
+    "--owns", "src/cli.ts,src/cli-lib.ts",
+    "--owns", "src/protocol.ts",
+    "--dirty", "src/vdo-bridge.ts,src/peer-registry.ts",
+    "--dirty", "src/agent-state.ts",
+    "--gpu", "rtx4090",
+    "--host-busy", "vitest",
+    "--ttl", "1800",
+    "--json",
+  ], env);
+  assert.equal(full.kind, "set-status");
+  if (full.kind !== "set-status") return;
+  assert.equal(full.stateDir, path.join("/home/steve", ".ninja-p2p", "codex"));
+  assert.equal(full.status, "busy");
+  assert.equal(full.detail, "Implement work presence");
+  assert.equal(full.json, true);
+  assert.ok(full.work && typeof full.work.updatedAt === "number");
+  assert.equal(full.work.task, "Implement work presence");
+  assert.equal(full.work.repo, "ninja-p2p");
+  assert.equal(full.work.branch, "feat/a2a-cli-ergonomics");
+  assert.equal(full.work.head, "a582052");
+  assert.equal(full.work.lane, "cli-core");
+  assert.deepEqual(full.work.owns, ["src/cli.ts", "src/cli-lib.ts", "src/protocol.ts"]);
+  assert.deepEqual(full.work.dirty, ["src/vdo-bridge.ts", "src/peer-registry.ts", "src/agent-state.ts"]);
+  assert.equal(full.work.gpu, "rtx4090");
+  assert.equal(full.work.hostBusy, "vitest");
+  assert.equal(full.work.ttlSec, 1800);
+
+  // Synthesizes compact human-readable detail when work flags are passed without positional detail.
+  const synthesized = parseCliArgs([
+    "set-status", "--id", "codex", "busy",
+    "--lane", "gpu-bench", "--repo", "vdoninja", "--branch", "feat/x", "--gpu", "h100",
+  ], env);
+  assert.equal(synthesized.kind, "set-status");
+  if (synthesized.kind === "set-status") {
+    assert.equal(synthesized.detail, "[gpu-bench] vdoninja@feat/x gpu:h100");
+    assert.equal(synthesized.work?.task, undefined);
+  }
+
+  // --clear without work flags sets work: null.
+  const cleared = parseCliArgs(["set-status", "--id", "codex", "idle", "--clear"], env);
+  assert.equal(cleared.kind, "set-status");
+  if (cleared.kind === "set-status") {
+    assert.equal(cleared.status, "idle");
+    assert.equal(cleared.detail, "");
+    assert.equal(cleared.work, null);
+  }
+
+  // Simple status update without work flags or --clear leaves work undefined (preserving existing claim).
+  const simple = parseCliArgs(["set-status", "--id", "codex", "busy", "Checking logs"], env);
+  assert.equal(simple.kind, "set-status");
+  if (simple.kind === "set-status") {
+    assert.equal(simple.status, "busy");
+    assert.equal(simple.detail, "Checking logs");
+    assert.equal(simple.work, undefined);
+  }
+
+  // Validation errors: missing state, invalid --ttl.
+  assert.throws(() => parseCliArgs(["set-status", "--id", "codex"], env), /requires a state/);
+  for (const badTtl of ["0", "-5", "abc", "10s", "NaN", "Infinity"]) {
+    assert.throws(
+      () => parseCliArgs(["set-status", "--id", "codex", "busy", "--ttl", badTtl], env),
+      /--ttl/,
+    );
+  }
+});

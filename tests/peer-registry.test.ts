@@ -351,3 +351,50 @@ test("emits peer:update on announce", () => {
   reg.updateFromAnnounce("bot_1", makeIdentity("bot_1"), makeAnnounce([]));
   assert.equal(field, "announce");
 });
+
+test("PeerRegistry stores, preserves, clones, and clears work across announce and skill_update", () => {
+  const reg = new PeerRegistry();
+  reg.addPeer("bot_1", "uuid_1");
+  assert.equal(reg.getPeer("bot_1")!.work, null);
+
+  const initialWork = {
+    task: "Implementing feature",
+    repo: "ninja-p2p",
+    branch: "feat/work",
+    lane: "cli",
+    owns: ["src/cli.ts"],
+    dirty: ["src/protocol.ts"],
+    gpu: "rtx4090",
+    updatedAt: 1_700_000_000_000,
+    ttlSec: 1800,
+  };
+  reg.updateFromAnnounce("bot_1", makeIdentity("bot_1"), {
+    ...makeAnnounce(["chat"]),
+    work: initialWork,
+  });
+  // Mutating caller's input must not corrupt stored registry state.
+  initialWork.owns.push("mutated.ts");
+  assert.deepEqual(reg.getPeer("bot_1")!.work?.owns, ["src/cli.ts"]);
+  assert.equal((reg.toJSON()[0] as Record<string, unknown>).work !== null, true);
+  assert.deepEqual(((reg.toJSON()[0] as Record<string, unknown>).work as { owns: string[] }).owns, ["src/cli.ts"]);
+
+  // skill_update without work field preserves existing work.
+  reg.updateFromSkillUpdate("bot_1", { skills: ["chat"], status: "busy", statusDetail: "still working" });
+  assert.equal(reg.getPeer("bot_1")!.work?.lane, "cli");
+
+  // skill_update with work: null explicitly clears cached work.
+  reg.updateFromSkillUpdate("bot_1", { skills: ["chat"], status: "idle", statusDetail: "", work: null });
+  assert.equal(reg.getPeer("bot_1")!.work, null);
+  assert.equal((reg.toJSON()[0] as Record<string, unknown>).work, null);
+
+  // skill_update with a new work object sets it, and a fresh announce without work resets it to null.
+  reg.updateFromSkillUpdate("bot_1", {
+    skills: ["chat"],
+    status: "busy",
+    work: { lane: "tests", owns: ["tests/cli.test.ts"], updatedAt: 1_700_000_001_000 },
+  });
+  assert.equal(reg.getPeer("bot_1")!.work?.lane, "tests");
+
+  reg.updateFromAnnounce("bot_1", makeIdentity("bot_1"), makeAnnounce(["chat"]));
+  assert.equal(reg.getPeer("bot_1")!.work, null);
+});

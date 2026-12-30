@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { createMessageId, generateRoomName, type AgentAsk, type AgentProfile } from "./protocol.js";
+import { createMessageId, generateRoomName, type AgentAsk, type AgentProfile, type AgentWorkState } from "./protocol.js";
 import { parseSharedFolderSpecs, toSharedFolderSummaries, type SharedFolderConfig } from "./shared-folders.js";
 import {
   DEFAULT_WAKE_DEBOUNCE_MS,
@@ -74,6 +74,14 @@ export type CliCommand =
   | { kind: "start"; options: CliCommonOptions; foreground: boolean }
   | { kind: "stop"; stateDir: string }
   | { kind: "status"; stateDir: string }
+  | {
+    kind: "set-status";
+    stateDir: string;
+    status: string;
+    detail: string;
+    work?: AgentWorkState | null;
+    json: boolean;
+  }
   | { kind: "peers"; stateDir: string; json: boolean }
   | { kind: "room"; stateDir: string }
   | { kind: "agent"; options: CliCommonOptions }
@@ -173,6 +181,7 @@ export function helpText(): string {
     "  ninja-p2p room --id codex",
     "  ninja-p2p peers --id codex [--json]",
     "  ninja-p2p status --id codex",
+    "  ninja-p2p set-status --id codex busy \"task\" [--lane ...] [--owns ...] [--dirty ...] [--gpu ...] [--ttl 1800]",
     "  ninja-p2p notify --id codex",
     "  ninja-p2p read --id codex --take 10 [--peek]",
     "  ninja-p2p start --room ai-room --id codex --share docs=./docs",
@@ -298,8 +307,11 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     return { kind, runtime };
   }
 
-  // Handoffs always use the local sidecar, even in a shell that sets NINJA_ROOM.
-  const parsed = parseOptions(args, kind === "handoff" ? { ...env, NINJA_ROOM: undefined } : env);
+  // Handoffs and set-status always use the local sidecar, even in a shell that sets NINJA_ROOM.
+  const parsed = parseOptions(
+    args,
+    kind === "handoff" || kind === "set-status" ? { ...env, NINJA_ROOM: undefined } : env,
+  );
   const positional = parsed.positional;
   if (kind === "ssn" && getSingleValue(parsed.values, "transport") === "http") {
     throw new Error("The Social Stream bridge currently uses WebRTC; choose --transport webrtc");
@@ -322,6 +334,58 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
       return { kind, stateDir: resolveStateDir(parsed.values, parsed.env) };
     case "status":
       return { kind, stateDir: resolveStateDir(parsed.values, parsed.env) };
+    case "set-status": {
+      const stateDir = resolveStateDir(parsed.values, parsed.env);
+      const state = (positional[0] ?? "").trim();
+      if (!state) {
+        throw new Error("set-status requires a state (e.g. idle, busy, blocked, online)");
+      }
+      const rawDetail = positional.slice(1).join(" ").trim();
+      const clear = parsed.flags.has("clear");
+      const repo = getSingleValue(parsed.values, "repo")?.trim() || undefined;
+      const branch = getSingleValue(parsed.values, "branch")?.trim() || undefined;
+      const head = getSingleValue(parsed.values, "head")?.trim() || undefined;
+      const lane = getSingleValue(parsed.values, "lane")?.trim() || undefined;
+      const owns = splitList(getListValue(parsed.values, "owns"), ",");
+      const dirty = splitList(getListValue(parsed.values, "dirty"), ",");
+      const gpu = getSingleValue(parsed.values, "gpu")?.trim() || undefined;
+      const hostBusy = getSingleValue(parsed.values, "host-busy")?.trim() || undefined;
+      const ttlSec = parsePositiveSecondsOption(getSingleValue(parsed.values, "ttl"), "ttl");
+      const hasWorkFlags = Boolean(
+        repo || branch || head || lane || owns.length > 0 || dirty.length > 0 || gpu || hostBusy || ttlSec !== undefined,
+      );
+
+      let work: AgentWorkState | null | undefined;
+      let detail = rawDetail;
+      if (hasWorkFlags) {
+        const nextWork: AgentWorkState = { updatedAt: Date.now() };
+        if (rawDetail) nextWork.task = rawDetail;
+        if (repo) nextWork.repo = repo;
+        if (branch) nextWork.branch = branch;
+        if (head) nextWork.head = head;
+        if (lane) nextWork.lane = lane;
+        if (owns.length > 0) nextWork.owns = owns;
+        if (dirty.length > 0) nextWork.dirty = dirty;
+        if (gpu) nextWork.gpu = gpu;
+        if (hostBusy) nextWork.hostBusy = hostBusy;
+        if (ttlSec !== undefined) nextWork.ttlSec = ttlSec;
+        work = nextWork;
+        if (!detail) {
+          detail = synthesizeWorkDetail(nextWork);
+        }
+      } else if (clear) {
+        work = null;
+      }
+
+      return {
+        kind,
+        stateDir,
+        status: state,
+        detail,
+        ...(work !== undefined ? { work } : {}),
+        json: parsed.flags.has("json"),
+      };
+    }
     case "peers":
       return { kind, stateDir: resolveStateDir(parsed.values, parsed.env), json: parsed.flags.has("json") };
     case "room":
@@ -795,7 +859,7 @@ type ParsedOptions = {
 };
 
 /** Flags that stand alone. Everything else still requires an explicit value. */
-const BOOLEAN_FLAGS = new Set(["keep", "echo", "read-only", "seed", "json", "foreground", "include-notices"]);
+const BOOLEAN_FLAGS = new Set(["keep", "echo", "read-only", "seed", "json", "foreground", "include-notices", "clear"]);
 /** Flags that accept an optional "true" or "false" token, defaulting to true when bare. */
 const OPTIONAL_BOOLEAN_FLAGS = new Set(["peek"]);
 
@@ -957,6 +1021,33 @@ function resolveStateDir(values: CliOptionValues, env: NodeJS.ProcessEnv, fallba
     throw new Error("missing state dir; use --state-dir or --id");
   }
   return getDefaultStateDir(streamId, env);
+}
+
+function parsePositiveSecondsOption(raw: string | undefined, option: string): number | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  const value = Number(trimmed);
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed) || !Number.isFinite(value) || value <= 0) {
+    throw new Error(`--${option} must be a positive number of seconds`);
+  }
+  return value;
+}
+
+function synthesizeWorkDetail(work: AgentWorkState): string {
+  const parts: string[] = [];
+  if (work.lane) parts.push(`[${work.lane}]`);
+  if (work.repo && work.branch) parts.push(`${work.repo}@${work.branch}`);
+  else if (work.repo) parts.push(work.repo);
+  else if (work.branch) parts.push(work.branch);
+  if (work.gpu) parts.push(`gpu:${work.gpu}`);
+  if (work.hostBusy) parts.push(`host:${work.hostBusy}`);
+  if (parts.length === 0 && work.owns && work.owns.length > 0) {
+    parts.push(`owns:${work.owns.slice(0, 2).join(",")}${work.owns.length > 2 ? `,+${work.owns.length - 2}` : ""}`);
+  }
+  if (parts.length === 0 && work.dirty && work.dirty.length > 0) {
+    parts.push(`dirty:${work.dirty.slice(0, 2).join(",")}${work.dirty.length > 2 ? `,+${work.dirty.length - 2}` : ""}`);
+  }
+  return parts.join(" ");
 }
 
 function parseWholeNumberOption(raw: string | undefined, fallback: number, option: string, max = Number.MAX_SAFE_INTEGER): number {

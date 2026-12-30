@@ -9,7 +9,7 @@
  */
 
 import { EventEmitter } from "node:events";
-import type { AgentProfile, AnnouncePayload, PeerIdentity, SkillUpdatePayload } from "./protocol.js";
+import type { AgentProfile, AgentWorkState, AnnouncePayload, PeerIdentity, SkillUpdatePayload } from "./protocol.js";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -23,12 +23,21 @@ export type PeerRecord = {
   topics: string[];
   version: string;
   agentProfile: AgentProfile | null;
+  work: AgentWorkState | null;
   connectedAt: number;
   lastSeenAt: number;
   connected: boolean;
   /** An announce has arrived on this connection, rather than an earlier session. */
   announced?: boolean;
 };
+
+function cloneWorkState(work: AgentWorkState): AgentWorkState {
+  return {
+    ...work,
+    ...(work.owns ? { owns: [...work.owns] } : {}),
+    ...(work.dirty ? { dirty: [...work.dirty] } : {}),
+  };
+}
 
 export interface PeerRegistryEvents {
   "peer:join": (peer: PeerRecord) => void;
@@ -92,6 +101,7 @@ export class PeerRegistry extends EventEmitter {
       topics: [],
       version: "",
       agentProfile: null,
+      work: null,
       connectedAt: Date.now(),
       lastSeenAt: Date.now(),
       connected: true,
@@ -156,6 +166,7 @@ export class PeerRegistry extends EventEmitter {
     peer.topics = announce.topics ?? [];
     peer.version = announce.version ?? "";
     peer.agentProfile = announce.agent ?? null;
+    peer.work = announce.work ? cloneWorkState(announce.work) : null;
     peer.lastSeenAt = Date.now();
     this.emit("peer:update", peer, "announce");
     return peer;
@@ -169,6 +180,11 @@ export class PeerRegistry extends EventEmitter {
     peer.status = update.status ?? peer.status;
     peer.statusDetail = update.statusDetail ?? peer.statusDetail;
     peer.agentProfile = update.agent ?? peer.agentProfile;
+    if (update.work === null) {
+      peer.work = null;
+    } else if (update.work !== undefined) {
+      peer.work = cloneWorkState(update.work);
+    }
     peer.lastSeenAt = Date.now();
     this.emit("peer:update", peer, "skill_update");
     return peer;
@@ -253,6 +269,7 @@ export class PeerRegistry extends EventEmitter {
       status: p.status,
       statusDetail: p.statusDetail,
       agentProfile: p.agentProfile,
+      work: p.work,
       connected: p.connected,
       connectedAt: p.connectedAt,
       lastSeenAt: p.lastSeenAt,

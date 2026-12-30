@@ -13,9 +13,11 @@ import { createHash } from "node:crypto";
 import {
   createMessageId,
   createEnvelope,
+  isValidAgentWorkState,
   isValidEnvelope,
   type AgentAsk,
   type AgentProfile,
+  type AgentWorkState,
   type FileTransferKind,
   type MessageEnvelope,
   type MessageType,
@@ -42,6 +44,13 @@ export type AgentSessionState = {
   updatedAt: number;
 };
 
+export type AgentPresenceState = {
+  status: string;
+  statusDetail: string;
+  work: AgentWorkState | null;
+  updatedAt: number;
+};
+
 export type QueuedAgentAction = { envelope?: MessageEnvelope } & (
   | { id: string; createdAt: number; kind: "chat"; text: string }
   | { id: string; createdAt: number; kind: "dm"; target: string; text: string }
@@ -50,7 +59,7 @@ export type QueuedAgentAction = { envelope?: MessageEnvelope } & (
   | { id: string; createdAt: number; kind: "command"; target: string; command: string; args?: unknown }
   | { id: string; createdAt: number; kind: "response"; target: string; requestId: string; result?: unknown; error?: string }
   | { id: string; createdAt: number; kind: "event"; topic: string; eventKind: string; data?: unknown }
-  | { id: string; createdAt: number; kind: "status"; status: string; detail?: string });
+  | { id: string; createdAt: number; kind: "status"; status: string; detail?: string; work?: AgentWorkState | null });
 
 export type QueuedAgentActionInput =
   | { kind: "chat"; text: string }
@@ -60,7 +69,7 @@ export type QueuedAgentActionInput =
   | { kind: "command"; target: string; command: string; args?: unknown }
   | { kind: "response"; target: string; requestId: string; result?: unknown; error?: string }
   | { kind: "event"; topic: string; eventKind: string; data?: unknown }
-  | { kind: "status"; status: string; detail?: string };
+  | { kind: "status"; status: string; detail?: string; work?: AgentWorkState | null };
 
 export type InboxMessage = {
   envelope: MessageEnvelope;
@@ -99,6 +108,7 @@ export type InboxSummary = {
 
 const SESSION_FILE = "session.json";
 const PEERS_FILE = "peers.json";
+const PRESENCE_FILE = "presence.json";
 let lastQueuedActionAt = 0;
 
 type StatePaths = {
@@ -108,6 +118,7 @@ type StatePaths = {
   outboxDir: string;
   sessionFile: string;
   peersFile: string;
+  presenceFile: string;
 };
 
 export function ensureAgentState(stateDir: string): StatePaths {
@@ -119,6 +130,7 @@ export function ensureAgentState(stateDir: string): StatePaths {
     outboxDir: path.join(resolved, "outbox"),
     sessionFile: path.join(resolved, SESSION_FILE),
     peersFile: path.join(resolved, PEERS_FILE),
+    presenceFile: path.join(resolved, PRESENCE_FILE),
   };
 
   mkdirSync(paths.stateDir, { recursive: true });
@@ -126,6 +138,23 @@ export function ensureAgentState(stateDir: string): StatePaths {
   mkdirSync(paths.archiveDir, { recursive: true });
   mkdirSync(paths.outboxDir, { recursive: true });
   return paths;
+}
+
+export function writeAgentPresence(stateDir: string, presence: AgentPresenceState): void {
+  const paths = ensureAgentState(stateDir);
+  writeJsonAtomic(paths.presenceFile, presence);
+}
+
+// Reading must not create folders (e.g. `peers` or `doctor` on a missing stateDir).
+export function readAgentPresence(stateDir: string): AgentPresenceState | null {
+  const raw = readJsonFile<unknown>(path.join(path.resolve(stateDir), PRESENCE_FILE));
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const data = raw as Record<string, unknown>;
+  if (typeof data.status !== "string" || !data.status) return null;
+  const statusDetail = typeof data.statusDetail === "string" ? data.statusDetail : "";
+  const work = data.work == null ? null : (isValidAgentWorkState(data.work) ? data.work : null);
+  const updatedAt = typeof data.updatedAt === "number" && Number.isFinite(data.updatedAt) ? data.updatedAt : 0;
+  return { status: data.status, statusDetail, work, updatedAt };
 }
 
 export function writeAgentSession(stateDir: string, session: AgentSessionState): void {
@@ -211,7 +240,8 @@ function isQueuedAgentAction(value: unknown): value is QueuedAgentAction {
     case "send_file": return requiredText("target") && requiredText("filePath") &&
       (action.transferKind === "file" || action.transferKind === "image");
     case "event": return requiredText("topic") && requiredText("eventKind");
-    case "status": return text("status") && (action.detail == null || text("detail"));
+    case "status": return text("status") && (action.detail == null || text("detail")) &&
+      (action.work == null || isValidAgentWorkState(action.work));
     default: return false;
   }
 }

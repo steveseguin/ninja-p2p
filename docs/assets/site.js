@@ -86,6 +86,17 @@
 
   // ── Hero start mode tabs (AI agent prompt vs manual CLI) ────────────────
   document.querySelectorAll(".start-box").forEach(function (box) {
+    var prompt = box.querySelector(".prompt-box pre");
+    if (prompt) {
+      prompt.addEventListener("click", function () {
+        // Wait for the browser to clear an old selection, but keep a new drag selection.
+        setTimeout(function () {
+          var selection = window.getSelection();
+          if (selection && selection.isCollapsed) selection.selectAllChildren(prompt);
+        }, 0);
+      });
+    }
+
     var tabs = box.querySelectorAll(".start-tab");
     var panels = box.querySelectorAll(".start-panel");
     tabs.forEach(function (tab) {

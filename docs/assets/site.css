@@ -499,7 +499,7 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; line-height: 1.15; }
 .start-tab.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent-text);
 }
 .start-panel[hidden] { display: none; }
 .start-panel .install { max-width: none; margin: 0 0 8px; }
@@ -533,7 +533,6 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; line-height: 1.15; }
 .start-panel .install.prompt-box pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: var(--sans);
   font-size: 0.83rem;
   line-height: 1.5;
   padding: 10px 14px;

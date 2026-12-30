@@ -205,5 +205,13 @@ test("the dashboard remembers room passwords per room in localStorage and clears
   assert.equal(store.has(helpers.ROOM_PASSWORDS_KEY), false);
 });
 
+test("the dashboard keeps saved name over default URL placeholder and avoids resetting auto-send on unchanged speech events", () => {
+  assert.match(rootDashboard, /const savedName = loadSetting\('ninja_name'\)\.trim\(\)/);
+  assert.match(rootDashboard, /urlName === 'You' \|\| urlName === 'Dashboard'/);
+  assert.match(rootDashboard, /inpName\.addEventListener\('change'/);
+  assert.match(rootDashboard, /combined !== lastHeardText \|\| finalizedNow/);
+  assert.match(rootDashboard, /VOICE_FINAL_PAUSE_MS/);
+});
+
 
 

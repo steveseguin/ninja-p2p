@@ -460,7 +460,13 @@ details.asks summary:hover{color:var(--fg)}
       inpPassword.dataset.autofilled = 'true';
     }
   }
-  if (!inpName.value || inpName.value === 'Dashboard') inpName.value = loadSetting('ninja_name') || 'Dashboard';
+  const savedName = loadSetting('ninja_name').trim();
+  const urlName = (params.get('name') || '').trim();
+  if (savedName && (!urlName || urlName === 'You' || urlName === 'Dashboard')) {
+    inpName.value = savedName;
+  } else if (!inpName.value || inpName.value === 'Dashboard') {
+    inpName.value = savedName || 'Dashboard';
+  }
 
   // ── Helpers ────────────────────────────────────────────────────────────
   function randomId() {
@@ -2148,11 +2154,15 @@ details.asks summary:hover{color:var(--fg)}
   let recognition = null;
   let committedTranscript = '';
   let interimTranscript = '';
+  let lastHeardText = '';
+  let flushedResultCount = 0;
+  let lastResultCount = 0;
   let silenceTimer = null;
   let lastStreamSentAt = 0;
   let lastStreamedText = '';
   let remoteVoicePreview = null; // { sender, name, text, timer }
-  const VOICE_SILENCE_MS = 1400;
+  const VOICE_SILENCE_MS = 1100;
+  const VOICE_FINAL_PAUSE_MS = 650;
   const VOICE_STREAM_THROTTLE_MS = 500;
 
   function renderVoiceBar() {
@@ -2216,9 +2226,12 @@ details.asks summary:hover{color:var(--fg)}
 
   function flushSpokenMessage() {
     if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+    const hadInterim = Boolean(interimTranscript.trim());
     const text = mergeTranscriptSegments(committedTranscript, interimTranscript);
     committedTranscript = '';
     interimTranscript = '';
+    lastHeardText = '';
+    flushedResultCount = lastResultCount;
     if (lastStreamedText) sendVoicePartial('', true);
     renderVoiceBar();
     if (!text) return;
@@ -2228,26 +2241,37 @@ details.asks summary:hover{color:var(--fg)}
     } else {
       addMessage('system', 'System', 'Connect to a room to send spoken messages.', Date.now());
     }
+    // If we flushed mid-utterance while Chrome still held an interim result,
+    // restart recognition so the flushed words are not replayed in the next onresult.
+    if (micActive && hadInterim && recognition) {
+      try { recognition.abort(); } catch (e) {}
+    }
   }
 
-  function scheduleVoiceAutoSend() {
+  function scheduleVoiceAutoSend(delayMs) {
     if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
     if (!chkVoiceAutosend.checked) return;
     const combined = mergeTranscriptSegments(committedTranscript, interimTranscript);
     if (!combined) return;
+    const waitMs = typeof delayMs === 'number' && delayMs > 0 ? delayMs : VOICE_SILENCE_MS;
     silenceTimer = setTimeout(() => {
       silenceTimer = null;
       if (micActive && !ttsSpeaking) flushSpokenMessage();
-    }, VOICE_SILENCE_MS);
+    }, waitMs);
   }
 
   function clearSpokenBuffer() {
     if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
     committedTranscript = '';
     interimTranscript = '';
+    lastHeardText = '';
+    flushedResultCount = lastResultCount;
     if (lastStreamedText) sendVoicePartial('', true);
     chatInput.value = '';
     renderVoiceBar();
+    if (micActive && recognition) {
+      try { recognition.abort(); } catch (e) {}
+    }
   }
 
   function stopSpeaking() {
@@ -2313,19 +2337,31 @@ details.asks summary:hover{color:var(--fg)}
     rec.lang = navigator.language || 'en-US';
     recognition = rec;
 
+    rec.onstart = () => {
+      if (recognition !== rec) return;
+      flushedResultCount = 0;
+      lastResultCount = 0;
+    };
+
     rec.onresult = (event) => {
       // Echo suppression: ignore audio captured while browser TTS is speaking
       if (ttsSpeaking) return;
+      lastResultCount = event.results.length;
+      if (flushedResultCount > event.results.length) flushedResultCount = 0;
+      let nextFinal = '';
       let nextInterim = '';
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      let sawFinal = false;
+      for (let i = flushedResultCount; i < event.results.length; i += 1) {
         const res = event.results[i];
         const transcript = res && res[0] ? res[0].transcript : '';
         if (res.isFinal) {
-          committedTranscript = mergeTranscriptSegments(committedTranscript, transcript);
+          sawFinal = true;
+          nextFinal = mergeTranscriptSegments(nextFinal, transcript);
         } else {
           nextInterim = mergeTranscriptSegments(nextInterim, transcript);
         }
       }
+      committedTranscript = nextFinal;
       interimTranscript = nextInterim;
       const combined = mergeTranscriptSegments(committedTranscript, interimTranscript);
       if (!chkVoiceAutosend.checked) {
@@ -2333,7 +2369,13 @@ details.asks summary:hover{color:var(--fg)}
       }
       sendVoicePartial(combined, false);
       renderVoiceBar();
-      scheduleVoiceAutoSend();
+      // Only reset the auto-send pause timer when transcript text actually changes
+      // (or when Chrome promotes interim text to final with no remaining interim).
+      const finalizedNow = sawFinal && !nextInterim && Boolean(nextFinal);
+      if (combined && (combined !== lastHeardText || finalizedNow)) {
+        lastHeardText = combined;
+        scheduleVoiceAutoSend(finalizedNow ? VOICE_FINAL_PAUSE_MS : VOICE_SILENCE_MS);
+      }
     };
 
     rec.onerror = (event) => {
@@ -2410,6 +2452,10 @@ details.asks summary:hover{color:var(--fg)}
   }
   inpRoom.addEventListener('input', syncSavedPasswordForRoom);
   inpRoom.addEventListener('change', syncSavedPasswordForRoom);
+  inpName.addEventListener('change', () => {
+    const val = inpName.value.trim();
+    if (val) saveSetting('ninja_name', val);
+  });
   [inpRoom, inpPassword, inpName].forEach((el) => {
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing && !connected && !btnConnect.disabled) {

@@ -301,5 +301,14 @@ test("the dashboard supports All/Chat/Direct message filtering, search, unread t
   assert.equal(helpers.messageMatchesFilter(roomChat, "all", "missing", "Steve", "dashboard_1"), false);
 });
 
+test("the dashboard supports multi-line Shift+Enter chat composition and opt-in desktop Alerts", () => {
+  assert.match(rootDashboard, /<textarea id="chat-input" rows="1"/);
+  assert.match(rootDashboard, /e\.key === 'Enter' && !e\.shiftKey && !e\.isComposing/);
+  assert.match(rootDashboard, /function resizeChatInput\(\)/);
+  assert.match(rootDashboard, /id="btn-notify"/);
+  assert.match(rootDashboard, /function maybeSendDesktopNotification\(senderName, bodyText\)/);
+  assert.match(rootDashboard, /Notification\.requestPermission\(\)/);
+});
+
 
 

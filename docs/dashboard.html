@@ -56,12 +56,12 @@ button:hover{background:var(--bg3)}
 button:disabled{opacity:.45;cursor:not-allowed}
 button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
 button.primary:hover{opacity:.88;background:var(--accent)}
-input,select{font-family:var(--sans);font-size:13px;background:var(--bg);color:var(--fg);border:1px solid var(--border2);border-radius:6px;padding:7px 9px;outline:none}
-input::placeholder{color:var(--fg2);opacity:.8}
-input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-input:disabled{opacity:.6}
+input,select,textarea{font-family:var(--sans);font-size:13px;background:var(--bg);color:var(--fg);border:1px solid var(--border2);border-radius:6px;padding:7px 9px;outline:none}
+input::placeholder,textarea::placeholder{color:var(--fg2);opacity:.8}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+input:disabled,textarea:disabled{opacity:.6}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-input:focus-visible,select:focus-visible{outline:none}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 
 /* Top bar */
 #topbar{grid-area:top;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--border);background:var(--bg2)}
@@ -200,8 +200,9 @@ input:focus-visible,select:focus-visible{outline:none}
 .msg .meta{color:var(--fg2);font-size:12px;overflow-wrap:anywhere}
 
 /* Chat Input */
-#chat-bar{padding:10px 16px;border-top:1px solid var(--border);background:var(--bg2);display:flex;gap:8px;align-items:center}
-#chat-bar input{flex:1;min-width:0}
+#chat-bar{padding:10px 16px;border-top:1px solid var(--border);background:var(--bg2);display:flex;gap:8px;align-items:flex-end}
+#chat-bar input,#chat-bar textarea{flex:1;min-width:0}
+#chat-bar textarea{resize:none;line-height:1.4;min-height:34px;max-height:130px;overflow-y:auto}
 #chat-bar select{width:auto;min-width:120px;max-width:40%}
 
 /* Peer details panel */
@@ -254,7 +255,7 @@ details.asks summary:hover{color:var(--fg)}
 .voice-controls input[type=checkbox]{width:auto;margin:0;padding:0;accent-color:var(--accent)}
 .voice-controls button{padding:2px 8px;font-size:11px}
 #btn-mic.listening{background:rgba(248,81,73,.18);border-color:rgba(248,81,73,.75);color:var(--red);animation:voice-pulse 1.4s ease-in-out infinite}
-#btn-tts.active{background:rgba(43,89,195,.16);border-color:var(--accent);color:var(--accent)}
+#btn-tts.active,#btn-notify.active{background:rgba(43,89,195,.16);border-color:var(--accent);color:var(--accent)}
 @keyframes voice-pulse{0%,100%{box-shadow:0 0 0 0 rgba(248,81,73,.35)}50%{box-shadow:0 0 0 5px rgba(248,81,73,0)}}
 
 /* Responsive */
@@ -281,7 +282,7 @@ details.asks summary:hover{color:var(--fg)}
 @media(max-width:600px){
   #chat-bar{flex-wrap:wrap;align-items:stretch}
   #chat-bar select{flex:1 1 140px;min-width:0;max-width:none}
-  #chat-bar input{flex:1 1 100%}
+  #chat-bar input,#chat-bar textarea{flex:1 1 100%}
   #chat-bar button{flex:1 1 100%}
   .msg{grid-template-columns:minmax(0,1fr);gap:0}
   .msg .ts{line-height:1.4}
@@ -370,7 +371,8 @@ details.asks summary:hover{color:var(--fg)}
     </select>
     <button type="button" id="btn-mic" title="Talk using browser speech-to-text (auto-sends when you pause)" aria-pressed="false">🎤 Talk</button>
     <button type="button" id="btn-tts" title="Read incoming agent replies aloud using browser TTS" aria-pressed="false">🔇 TTS</button>
-    <input id="chat-input" placeholder="Message the room, click Talk to speak, or /help for commands" autocomplete="off" aria-label="Message">
+    <button type="button" id="btn-notify" title="Show desktop notifications when a peer messages while this tab is hidden" aria-pressed="false">🔕 Alerts</button>
+    <textarea id="chat-input" rows="1" placeholder="Message the room (Shift+Enter for newline), click Talk, or /help" autocomplete="off" aria-label="Message"></textarea>
     <button class="primary" id="btn-send">Send</button>
   </div>
 </main>
@@ -432,6 +434,7 @@ details.asks summary:hover{color:var(--fg)}
   const btnSend = $('btn-send');
   const btnMic = $('btn-mic');
   const btnTts = $('btn-tts');
+  const btnNotify = $('btn-notify');
   const voiceBar = $('voice-bar');
   const voiceLiveText = $('voice-live-text');
   const chkVoiceAutosend = $('chk-voice-autosend');
@@ -941,6 +944,35 @@ details.asks summary:hover{color:var(--fg)}
     document.title = unreadCount > 0 ? '(' + unreadCount + ') ' + BASE_TITLE : BASE_TITLE;
   }
 
+  const notifySupported = typeof window.Notification === 'function';
+  let notifyEnabled = loadSetting('ninja_notify') === 'true' && notifySupported && Notification.permission === 'granted';
+
+  function updateNotifyButton() {
+    if (!notifySupported) {
+      btnNotify.disabled = true;
+      btnNotify.textContent = '🔕 No Alerts';
+      btnNotify.title = 'Desktop notifications are not available in this browser';
+      return;
+    }
+    btnNotify.classList.toggle('active', notifyEnabled);
+    btnNotify.setAttribute('aria-pressed', notifyEnabled ? 'true' : 'false');
+    btnNotify.textContent = notifyEnabled ? '🔔 Alerts On' : '🔕 Alerts';
+  }
+
+  function maybeSendDesktopNotification(senderName, bodyText) {
+    if (!notifyEnabled || !notifySupported || !document.hidden || Notification.permission !== 'granted') return;
+    try {
+      const preview = cleanTextForSpeech(String(bodyText || ''), 180) || String(bodyText || '').slice(0, 180);
+      const n = new Notification(senderName + ' (ninja-p2p)', { body: preview, tag: 'ninja-p2p-' + (inpRoom.value || 'room') });
+      n.onclick = () => { try { window.focus(); } catch (e) {} n.close(); };
+    } catch (e) {}
+  }
+
+  function resizeChatInput() {
+    chatInput.style.height = 'auto';
+    chatInput.style.height = Math.min(chatInput.scrollHeight, 130) + 'px';
+  }
+
   function clearUnreadBadge() {
     if (unreadCount === 0) return;
     unreadCount = 0;
@@ -1016,6 +1048,7 @@ details.asks summary:hover{color:var(--fg)}
     if (msg.type === 'chat' && !msg.self && !msg.replay && document.hidden) {
       unreadCount += 1;
       updateDocumentTitle();
+      maybeSendDesktopNotification(msg.sender, msg.body);
     }
     if (msg.downloadUrl) {
       const link = document.createElement('a');
@@ -2040,6 +2073,7 @@ details.asks summary:hover{color:var(--fg)}
     const text = chatInput.value.trim();
     if (!text) return;
     chatInput.value = '';
+    resizeChatInput();
 
     // Local commands
     if (text.startsWith('/')) {
@@ -2656,6 +2690,7 @@ details.asks summary:hover{color:var(--fg)}
     btnMic.title = 'Speech recognition is not available in this browser (use Chrome or Edge)';
   }
   updateTtsButton();
+  updateNotifyButton();
 
   // ── Event Bindings ─────────────────────────────────────────────────────
   btnConnect.addEventListener('click', doConnect);
@@ -2708,10 +2743,30 @@ details.asks summary:hover{color:var(--fg)}
     if (!ttsEnabled) stopSpeaking();
     updateTtsButton();
   });
+  btnNotify.addEventListener('click', async () => {
+    if (!notifySupported) return;
+    if (notifyEnabled) {
+      notifyEnabled = false;
+      saveSetting('ninja_notify', 'false');
+      updateNotifyButton();
+      return;
+    }
+    let perm = Notification.permission;
+    if (perm === 'default') {
+      try { perm = await Notification.requestPermission(); } catch (e) { perm = 'denied'; }
+    }
+    notifyEnabled = perm === 'granted';
+    saveSetting('ninja_notify', notifyEnabled ? 'true' : 'false');
+    updateNotifyButton();
+    if (!notifyEnabled) {
+      addMessage('system', 'System', 'Desktop notifications were blocked by browser permissions.', Date.now());
+    }
+  });
   btnVoiceSend.addEventListener('click', flushSpokenMessage);
   btnVoiceClear.addEventListener('click', clearSpokenBuffer);
+  chatInput.addEventListener('input', resizeChatInput);
   chatInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); stopSpeaking(); handleInput(); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); stopSpeaking(); handleInput(); }
     if (e.key === 'Escape' && micActive) { e.preventDefault(); stopMic(); }
   });
   chatTarget.addEventListener('change', () => { selectedPeer = chatTarget.value; renderPeers(); renderDetails(); });

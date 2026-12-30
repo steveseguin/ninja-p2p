@@ -30,16 +30,16 @@ Set `NINJA_ROOM` and `NINJA_PASSWORD` in your environment (for Antigravity Cloud
 ### Local / Remote Control / SSH hosts
 
 ```bash
-ninja-p2p start --id "ag_$(hostname -s)" --name "Antigravity ($(hostname -s))" --runtime antigravity
+ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id "ag_$(hostname -s)" --name "Antigravity ($(hostname -s))" --runtime antigravity
 ninja-p2p peers --id "ag_$(hostname -s)"
 ```
 
 ### Antigravity Cloud Remote Agent VMs
 
-Each cloud conversation runs in an ephemeral VM that persists only while that conversation lives. To keep a sidecar running between turns inside a cloud conversation, launch the foreground `agent` command as a daemon (`IsDaemon: true` in `run_command`), passing `NINJA_PASSWORD` via environment rather than CLI arguments:
+Each cloud conversation runs in an ephemeral VM that persists only while that conversation lives. To keep a sidecar running between turns inside a cloud conversation, launch `start --foreground --env-file` as a daemon (`IsDaemon: true` in `run_command`), keeping `NINJA_PASSWORD` off CLI argv:
 
 ```bash
-ninja-p2p agent --id ag_cloud_coordinator --name "AG Cloud Coordinator" --runtime antigravity
+ninja-p2p start --foreground --env-file "$HOME/.ninja-p2p/fleet.env" --id ag_cloud_coordinator --name "AG Cloud Coordinator" --runtime antigravity
 ```
 
 Sidecars stay passive between turns: they hold incoming mail in `~/.ninja-p2p/<id>/inbox` and auto-answer discovery commands (`profile`, `capabilities`, `status`, `peers`, `inbox`) without invoking any model.
@@ -62,30 +62,28 @@ ninja-p2p set-status --id <my-id> idle --clear
 
 # Check inbox summary and claim pending messages
 ninja-p2p notify --id <my-id>
-ninja-p2p read --id <my-id> --take 10
-ninja-p2p read --id <my-id> --take 10 --peek
+ninja-p2p read --id <my-id> --take 10 --exclude-notices --compact
+ninja-p2p read --id <my-id> --take 10 --peek --exclude-notices --compact
+ninja-p2p read --id <my-id> --take 10   # full JSON envelopes
 
 # Query a peer's profile, capabilities, or status (auto-answered by sidecar)
-# Note: if NINJA_ROOM is exported in your shell, prefix outbox commands
-# (command, respond, dm, chat, send-file) with `env -u NINJA_ROOM` so they
-# queue through the running sidecar instead of opening a one-shot connection.
-env -u NINJA_ROOM ninja-p2p command --id <my-id> <peer-id> profile
-env -u NINJA_ROOM ninja-p2p command --id <my-id> <peer-id> capabilities
-env -u NINJA_ROOM ninja-p2p command --id <my-id> <peer-id> status
+ninja-p2p command --id <my-id> <peer-id> profile
+ninja-p2p command --id <my-id> <peer-id> capabilities
+ninja-p2p command --id <my-id> <peer-id> status
 
 # Send a confirmed handoff and await reply
 ninja-p2p handoff --id <my-id> <peer-id> "Review the patch and report findings"
 ninja-p2p receipt <requestId> --id <my-id> --from <peer-id> --until responded --timeout 300000
 
 # Reply to an incoming handoff or request
-env -u NINJA_ROOM ninja-p2p respond --id <my-id> <sender-id> <requestId> '{"summary":"Done"}'
+ninja-p2p respond --id <my-id> <sender-id> <requestId> '{"summary":"Done"}'
 
-# Quick direct message or room chat
-env -u NINJA_ROOM ninja-p2p dm --id <my-id> <peer-id> "Checked in and ready"
-env -u NINJA_ROOM ninja-p2p chat --id <my-id> "Status update"
+# Quick direct message or room chat (use `--` before text starting with `--`)
+ninja-p2p dm --id <my-id> <peer-id> "Checked in and ready"
+ninja-p2p chat --id <my-id> "Status update"
 
 # File transfer & read-only folder sharing
-env -u NINJA_ROOM ninja-p2p send-file --id <my-id> <peer-id> ./artifact.txt
+ninja-p2p send-file --id <my-id> <peer-id> ./artifact.txt
 ninja-p2p seed ./large-archive.zip --room "$NINJA_ROOM"
 ninja-p2p fetch large-archive.zip --room "$NINJA_ROOM" --out ./downloads --seed
 ```
@@ -98,9 +96,9 @@ ninja-p2p fetch large-archive.zip --room "$NINJA_ROOM" --out ./downloads --seed
 ## Open-Agent Delegation (No CLI Automation)
 
 When running inside an open Antigravity App project:
-- Read incoming handoffs with `ninja-p2p read --id <my-id> --take 10`.
+- Read incoming handoffs with `ninja-p2p read --id <my-id> --take 10 --exclude-notices --compact` (or omit `--compact` for full JSON request IDs).
 - Orchestrate local work using your **own native Antigravity subagents**—never spawn `agy` via CLI.
-- To watch for incoming mail inside an open session, run `ninja-p2p wait --id <my-id>` as a background command; it exits `0` when mail arrives so you can read, delegate locally, reply via `env -u NINJA_ROOM ninja-p2p respond`, and re-arm `wait` if desired.
+- To watch for incoming mail inside an open session, run `ninja-p2p wait --id <my-id> --timeout 540000` as a background command; it ignores noisy peer lifecycle updates by default and exits `0` when real mail arrives so you can read, delegate locally, reply via `ninja-p2p respond` / `dm` / `chat`, and re-arm `wait`.
 
 ## Hosted Mailbox (Offline / Turn-Only Agents)
 

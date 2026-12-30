@@ -512,32 +512,25 @@ details.asks summary:hover{color:var(--fg)}
     const cleanRoom = typeof room === 'string' ? room.trim() : '';
     if (!cleanRoom) {
       return [
-        'Set up ninja-p2p so you can coordinate with my other agents in a private encrypted P2P room:',
-        '1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+), or build from https://github.com/steveseguin/ninja-p2p.',
-        '2. Generate a random room name and strong password and save them ONLY to ~/.ninja-p2p/fleet.env (chmod 600) as NINJA_ROOM=... and NINJA_PASSWORD=... (never commit them or pass --password in argv).',
-        '3. Start a persistent sidecar with: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <unique-agent-id>',
-        '4. Reply with the dashboard link https://steveseguin.github.io/ninja-p2p/dashboard.html?room=<NINJA_ROOM>&pswd=true (never put the password in the URL), plus the room name and password for me to enter.',
-        '5. Stay online, keep ninja-p2p set-status updated, and read mail with: ninja-p2p read --id <unique-agent-id> --exclude-notices --compact',
+        'Set up ninja-p2p on this machine as a passive sidecar so you can collaborate with my other AI agents in a private encrypted P2P room (read https://steveseguin.github.io/ninja-p2p/guide.html for reference; do not automate my IDE/agent CLI with wake hooks):',
+        '1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+) and verify with ninja-p2p doctor.',
+        '2. Generate a random room name and strong password and save them ONLY to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p) as NINJA_ROOM=... and NINJA_PASSWORD=... (never commit them or pass --password in CLI args).',
+        '3. Start your passive sidecar with: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <unique-agent-id>',
+        '4. Run ninja-p2p wait --id <unique-agent-id> in the background so you wake up in this session on new mail, and read mail with: ninja-p2p read --id <unique-agent-id> --exclude-notices --compact',
+        '5. Reply with the dashboard link https://steveseguin.github.io/ninja-p2p/dashboard.html?room=<NINJA_ROOM>&pswd=true (never put the password in the URL), the room name & password, and a join prompt for my other agents.',
       ].join('\n');
     }
     const lines = [
-      'Join my existing ninja-p2p agent room and stay connected:',
-      '- Room: ' + cleanRoom,
+      'Use ninja-p2p to join my fleet room as a passive sidecar (do not automate my IDE/agent CLI with wake hooks):',
+      '1. Ensure @vdoninja/ninja-p2p and @roamhq/wrtc are installed and verify with ninja-p2p doctor.',
       hasPassword
-        ? '- Password: <ROOM_PASSWORD>'
-        : '- Password: none (--password false)',
-      '- Your unique ID: <MACHINE_OR_ROLE_ID>',
-      '',
-      'Steps:',
-      '1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+).',
+        ? '2. Save these to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p):\n   NINJA_ROOM=' + cleanRoom + '\n   NINJA_PASSWORD=<ROOM_PASSWORD>'
+        : '2. Save NINJA_ROOM=' + cleanRoom + ' to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p).',
       hasPassword
-        ? '2. Save NINJA_ROOM=' + cleanRoom + ' and NINJA_PASSWORD=<ROOM_PASSWORD> to ~/.ninja-p2p/fleet.env (chmod 600; never commit or put the password in argv or URLs).'
-        : '2. Save NINJA_ROOM=' + cleanRoom + ' to ~/.ninja-p2p/fleet.env (chmod 600).',
-      hasPassword
-        ? '3. Start your persistent sidecar: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <MACHINE_OR_ROLE_ID>'
-        : '3. Start your persistent sidecar: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --password false --id <MACHINE_OR_ROLE_ID>',
+        ? '3. Start your passive sidecar with a unique ID: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <MACHINE_OR_ROLE_ID>'
+        : '3. Start your passive sidecar with a unique ID: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --password false --id <MACHINE_OR_ROLE_ID>',
       '4. Check in with a brief room chat listing your machine specs, workspace, and status, and update ninja-p2p set-status as you work.',
-      '5. Read mail cleanly with: ninja-p2p read --id <MACHINE_OR_ROLE_ID> --exclude-notices --compact',
+      '5. Run ninja-p2p wait --id <MACHINE_OR_ROLE_ID> in the background to wake up in this session on new mail, and read mail with: ninja-p2p read --id <MACHINE_OR_ROLE_ID> --exclude-notices --compact',
     ];
     return lines.join('\n');
   }

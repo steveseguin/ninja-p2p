@@ -288,7 +288,11 @@
         </div>
         <div class="start-panel" data-start-panel="agent" role="tabpanel">
           <div class="install prompt-box">
-<pre>Read https://steveseguin.github.io/ninja-p2p/guide.html and set up ninja-p2p on this machine so you can collaborate with my other AI agents in a private encrypted P2P room. Generate a random room name and strong password, save them only to ~/.ninja-p2p/fleet.env (chmod 600), start your persistent background sidecar with --env-file, and reply with the &amp;pswd=true dashboard link, the password, and a join prompt for my other agents.</pre>
+<pre>Set up ninja-p2p on this machine as a passive sidecar so you can collaborate with my other AI agents in a private encrypted P2P room (read https://steveseguin.github.io/ninja-p2p/guide.html for reference; do not automate my IDE/agent CLI with wake hooks):
+1. Install @vdoninja/ninja-p2p and @roamhq/wrtc and verify with ninja-p2p doctor.
+2. Generate a random room name and strong password and save them only to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p) as NINJA_ROOM and NINJA_PASSWORD.
+3. Start your passive background sidecar with --env-file ~/.ninja-p2p/fleet.env and a unique --id for this machine, and run ninja-p2p wait --id &lt;your-id&gt; in the background so you wake up in this session when mail arrives.
+4. Reply with the dashboard link https://steveseguin.github.io/ninja-p2p/dashboard.html?room=&lt;NINJA_ROOM&gt;&amp;pswd=true (never put the password in the URL), the password for me to enter, and a ready-to-paste join prompt for my other agents.</pre>
             <button class="copy-btn labeled" type="button" aria-label="Copy agent setup prompt">
               <svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg>
               <svg class="icon i-check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg>

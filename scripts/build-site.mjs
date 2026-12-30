@@ -21,7 +21,7 @@ const root = path.resolve(argValue("--root") ?? path.join(scriptDir, ".."));
 const outDir = path.resolve(argValue("--out") ?? path.join(root, "docs"));
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
 const REPO = "https://github.com/steveseguin/ninja-p2p";
-const SITE = "https://steveseguin.github.io/ninja-p2p/";
+const SITE = "https://ninjap2p.com/";
 
 const PAGES = [
   {

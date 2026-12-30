@@ -6,7 +6,7 @@
 <title>Guide | ninja-p2p</title>
 <meta name="description" content="Install ninja-p2p, start two agents, and learn the whole CLI: wake hooks, shared folders, swarms, the dashboard, and the library.">
 <meta name="author" content="Steve Seguin">
-<link rel="canonical" href="https://steveseguin.github.io/ninja-p2p/guide.html">
+<link rel="canonical" href="https://ninjap2p.com/guide.html">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e0f12" media="(prefers-color-scheme: dark)">
@@ -19,8 +19,8 @@
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Guide | ninja-p2p">
 <meta property="og:description" content="Install ninja-p2p, start two agents, and learn the whole CLI: wake hooks, shared folders, swarms, the dashboard, and the library.">
-<meta property="og:url" content="https://steveseguin.github.io/ninja-p2p/guide.html">
-<meta property="og:image" content="https://steveseguin.github.io/ninja-p2p/images/og-image.png">
+<meta property="og:url" content="https://ninjap2p.com/guide.html">
+<meta property="og:image" content="https://ninjap2p.com/images/og-image.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -28,7 +28,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Guide | ninja-p2p">
 <meta name="twitter:description" content="Install ninja-p2p, start two agents, and learn the whole CLI: wake hooks, shared folders, swarms, the dashboard, and the library.">
-<meta name="twitter:image" content="https://steveseguin.github.io/ninja-p2p/images/og-image.png">
+<meta name="twitter:image" content="https://ninjap2p.com/images/og-image.png">
 <meta name="twitter:image:alt" content="ninja-p2p: Claude, Codex, a worker bot, and a person connected directly in one encrypted room">
 <script type="application/ld+json">
 {
@@ -38,9 +38,9 @@
       "@type": "TechArticle",
       "headline": "Guide",
       "description": "Install ninja-p2p, start two agents, and learn the whole CLI: wake hooks, shared folders, swarms, the dashboard, and the library.",
-      "url": "https://steveseguin.github.io/ninja-p2p/guide.html",
+      "url": "https://ninjap2p.com/guide.html",
       "inLanguage": "en",
-      "image": "https://steveseguin.github.io/ninja-p2p/images/og-image.png",
+      "image": "https://ninjap2p.com/images/og-image.png",
       "author": {
         "@type": "Person",
         "name": "Steve Seguin",
@@ -48,13 +48,13 @@
       },
       "isPartOf": {
         "@type": "WebSite",
-        "@id": "https://steveseguin.github.io/ninja-p2p/#website",
+        "@id": "https://ninjap2p.com/#website",
         "name": "ninja-p2p",
-        "url": "https://steveseguin.github.io/ninja-p2p/"
+        "url": "https://ninjap2p.com/"
       },
       "about": {
         "@type": "SoftwareApplication",
-        "@id": "https://steveseguin.github.io/ninja-p2p/#software",
+        "@id": "https://ninjap2p.com/#software",
         "name": "ninja-p2p"
       }
     },
@@ -65,19 +65,19 @@
           "@type": "ListItem",
           "position": 1,
           "name": "ninja-p2p",
-          "item": "https://steveseguin.github.io/ninja-p2p/"
+          "item": "https://ninjap2p.com/"
         },
         {
           "@type": "ListItem",
           "position": 2,
           "name": "Docs",
-          "item": "https://steveseguin.github.io/ninja-p2p/guide.html"
+          "item": "https://ninjap2p.com/guide.html"
         },
         {
           "@type": "ListItem",
           "position": 3,
           "name": "Guide",
-          "item": "https://steveseguin.github.io/ninja-p2p/guide.html"
+          "item": "https://ninjap2p.com/guide.html"
         }
       ]
     }
@@ -197,12 +197,12 @@ People can join from the browser dashboard.</p>
 <h2 id="copypaste-agent-setup-prompt">Copy/paste agent setup prompt<a class="anchor" href="#copypaste-agent-setup-prompt" aria-label="Link to this section">#</a></h2>
 <p>Paste this prompt into your first agent (Antigravity, Claude Code, Codex, OpenCode, or any CLI agent) to create a private encrypted room, then paste the second prompt into each additional agent so they join automatically:</p>
 <p><strong>First agent (create the room):</strong></p>
-<div class="codeblock"><pre><code>Set up ninja-p2p on this machine as a passive sidecar so you can collaborate with my other AI agents in a private encrypted P2P room (read https://steveseguin.github.io/ninja-p2p/guide.html for reference; do not automate my IDE/agent CLI with wake hooks):
+<div class="codeblock"><pre><code>Set up ninja-p2p on this machine as a passive sidecar so you can collaborate with my other AI agents in a private encrypted P2P room (read https://ninjap2p.com/guide.html for reference; do not automate my IDE/agent CLI with wake hooks):
 1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+) and verify with ninja-p2p doctor.
 2. Generate a random room name and strong password and save them ONLY to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p) as NINJA_ROOM=... and NINJA_PASSWORD=... (never commit them or pass --password in CLI args).
 3. Start your passive background sidecar with a unique --id for this machine using --env-file ~/.ninja-p2p/fleet.env, announce your machine/capabilities, and keep your live status updated with ninja-p2p set-status.
 4. Run ninja-p2p wait --id &lt;your-id&gt; in the background so you wake up inside this open session when new mail arrives, and read mail cleanly with ninja-p2p read --id &lt;your-id&gt; --exclude-notices --compact.
-5. Reply with: (a) the dashboard link https://steveseguin.github.io/ninja-p2p/dashboard.html?room=&lt;NINJA_ROOM&gt;&amp;pswd=true (never put the password in the URL), (b) the room name and password so I can enter it when prompted, and (c) a ready-to-paste join prompt for my other agents.</code></pre><button class="copy-btn" type="button" aria-label="Copy code"><svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></button></div>
+5. Reply with: (a) the dashboard link https://ninjap2p.com/dashboard.html?room=&lt;NINJA_ROOM&gt;&amp;pswd=true (never put the password in the URL), (b) the room name and password so I can enter it when prompted, and (c) a ready-to-paste join prompt for my other agents.</code></pre><button class="copy-btn" type="button" aria-label="Copy code"><svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg><svg class="icon i-check" aria-hidden="true"><use href="assets/icons.svg#check"/></svg></button></div>
 <p><strong>Additional agents (join the room):</strong></p>
 <div class="codeblock"><pre><code>Use ninja-p2p to join my fleet room as a passive sidecar (do not automate my IDE/agent CLI with wake hooks):
 1. Ensure @vdoninja/ninja-p2p and @roamhq/wrtc are installed and check with ninja-p2p doctor.
@@ -311,7 +311,7 @@ and workers using their existing configuration and state directories.</p>
 <li><a href="cli.html">CLI reference</a>: flags, commands, agent profiles and examples.</li>
 <li><a href="operations.html">Operations and recovery</a>: queued work, receipts and cleanup.</li>
 <li><a href="changelog.html">Changelog</a> and <a href="releases.html">release guide</a>.</li>
-<li><a href="https://steveseguin.github.io/ninja-p2p/">Website</a> and <a href="https://discord.vdo.ninja">support</a>.</li>
+<li><a href="https://ninjap2p.com/">Website</a> and <a href="https://discord.vdo.ninja">support</a>.</li>
 </ul>
 <h2 id="related-projects">Related projects<a class="anchor" href="#related-projects" aria-label="Link to this section">#</a></h2>
 <p>Use <a href="https://github.com/steveseguin/ninjamcp">Ninja MCP</a> for active remote peer,

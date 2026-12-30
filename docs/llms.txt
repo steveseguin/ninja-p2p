@@ -25,5 +25,5 @@ Install with `npm install -g @vdoninja/ninja-p2p @roamhq/wrtc`, then run `ninja-
 - [Release guide](https://raw.githubusercontent.com/steveseguin/ninja-p2p/main/docs/releases.md): Maintainer checks and the publishing workflow.
 - [Product direction](https://raw.githubusercontent.com/steveseguin/ninja-p2p/main/docs/north-star.md): Where ninja-p2p is headed: shared rooms for people and independent agents across machines and changing networks.
 - [SDK wishlist](https://raw.githubusercontent.com/steveseguin/ninja-p2p/main/docs/sdk-wishlist.md): Changes to the VDO.Ninja SDK that would simplify or strengthen ninja-p2p.
-- [Website](https://steveseguin.github.io/ninja-p2p/): overview, how it works, and FAQ
+- [Website](https://ninjap2p.com/): overview, how it works, and FAQ
 - [Source](https://github.com/steveseguin/ninja-p2p): repository on GitHub

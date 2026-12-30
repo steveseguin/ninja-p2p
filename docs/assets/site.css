@@ -466,6 +466,7 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; line-height: 1.15; }
 .copy-btn.copied .i-check { display: block; }
 .copy-btn.labeled {
   width: auto;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -476,11 +477,11 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; line-height: 1.15; }
   color: var(--term-text);
   background: rgba(255, 255, 255, 0.04);
 }
-.copy-btn.labeled:hover { background: rgba(255, 255, 255, 0.09); }
+.copy-btn.labeled:hover { background: rgba(255, 255, 255, 0.1); }
 .copy-btn.labeled .copied-label { display: none; color: var(--term-ok); }
 .copy-btn.labeled.copied .copy-label { display: none; }
 .copy-btn.labeled.copied .copied-label { display: inline; }
-.start-box { max-width: 580px; margin: 0 0 18px; }
+.start-box { max-width: 560px; margin: 0 0 18px; }
 .start-tabs { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
 .start-tab {
   appearance: none;
@@ -502,12 +503,43 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; line-height: 1.15; }
 }
 .start-panel[hidden] { display: none; }
 .start-panel .install { max-width: none; margin: 0 0 8px; }
+.start-panel .install.prompt-box {
+  flex-direction: column;
+  align-items: stretch;
+}
+.prompt-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px 7px 14px;
+  border-bottom: 1px solid var(--term-line);
+  background: rgba(255, 255, 255, 0.03);
+}
+.prompt-bar-title {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--term-dim);
+  letter-spacing: 0.01em;
+}
+.prompt-bar .copy-btn.labeled {
+  border-left: 0;
+  border: 1px solid var(--term-line);
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-size: 0.78rem;
+  background: rgba(255, 255, 255, 0.06);
+}
 .start-panel .install.prompt-box pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--sans);
-  font-size: 0.88rem;
-  line-height: 1.55;
+  font-size: 0.83rem;
+  line-height: 1.5;
+  padding: 10px 14px;
+  max-height: 92px;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .start-note { margin: 0; font-size: 0.8rem; color: var(--ink-2); line-height: 1.45; }
 

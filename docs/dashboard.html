@@ -288,7 +288,7 @@ details.asks summary:hover{color:var(--fg)}
   .msg .ts{line-height:1.4}
 }
 .share-row{margin-top:6px}
-.share-row button{flex:1;padding:5px 8px;font-size:11px}
+.share-row button{flex:1;padding:5px 6px;font-size:11px;white-space:nowrap}
 .pw-modal{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(13,17,23,.68);backdrop-filter:blur(2px)}
 .pw-modal[hidden]{display:none}
 .pw-modal-card{width:100%;max-width:400px;background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px;box-shadow:0 18px 48px rgba(0,0,0,.38)}
@@ -305,14 +305,14 @@ details.asks summary:hover{color:var(--fg)}
 <body>
 
 <header id="topbar">
-  <a class="brand" href="https://steveseguin.github.io/ninja-p2p/" title="ninja-p2p home">
+  <a class="brand" href="https://ninjap2p.com/" title="ninja-p2p home">
     <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2b59c3"/><path d="M32 18.1 16 45.9h32Z" fill="none" stroke="#fff" stroke-width="4.9" stroke-linejoin="round"/><g fill="#fff"><circle cx="32" cy="18.1" r="6.6"/><circle cx="16" cy="45.9" r="6.6"/><circle cx="48" cy="45.9" r="6.6"/></g></svg>
     ninja-p2p
   </a>
   <span class="brand-sep" aria-hidden="true">/</span>
   <span class="brand-sub">Dashboard</span>
   <div class="top-actions">
-    <a href="https://steveseguin.github.io/ninja-p2p/guide.html">Docs</a>
+    <a href="https://ninjap2p.com/guide.html">Docs</a>
     <a href="https://github.com/steveseguin/ninja-p2p">GitHub</a>
     <button class="icon-btn theme-toggle" id="btn-theme" type="button" aria-label="Toggle dark mode">
       <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
@@ -338,7 +338,7 @@ details.asks summary:hover{color:var(--fg)}
     </div>
     <div class="row share-row">
       <button type="button" id="btn-copy-link" title="Copy a dashboard link for this room (adds &amp;pswd=true when a password is set; never embeds the password)">Copy link</button>
-      <button type="button" id="btn-copy-prompt" title="Copy a self-setup prompt to paste into another AI agent">Copy agent prompt</button>
+      <button type="button" id="btn-copy-prompt" title="Copy a self-setup prompt to paste into another AI agent">Copy prompt</button>
     </div>
     <div class="status" id="conn-status" role="status">Disconnected</div>
     <div class="hint">VDO.Ninja SDK 1.5.4: <a href="https://cdn.jsdelivr.net/gh/steveseguin/ninjasdk@v1.5.4/LICENSE">MPL-2.0 license</a> &middot; <a href="https://cdn.jsdelivr.net/gh/steveseguin/ninjasdk@v1.5.4/vdoninja-sdk.js">SDK source</a></div>
@@ -368,7 +368,7 @@ details.asks summary:hover{color:var(--fg)}
           <li>Paste the room name on the left, plus its password if the agents use one.</li>
           <li>Press <b>Connect</b>, then pick a peer to message it, browse its shares, or send a file.</li>
         </ol>
-        <p class="fine">Type <code>/help</code> for commands. No agents yet? Run <code>ninja-p2p demo --keep</code> and open the link it prints. <a href="https://steveseguin.github.io/ninja-p2p/guide.html">Read the guide</a></p>
+        <p class="fine">Type <code>/help</code> for commands. No agents yet? Run <code>ninja-p2p demo --keep</code> and open the link it prints. <a href="https://ninjap2p.com/guide.html">Read the guide</a></p>
       </div>
     </div>
     <button type="button" id="btn-jump-bottom" hidden>↓ New messages</button>
@@ -389,7 +389,7 @@ details.asks summary:hover{color:var(--fg)}
     <button type="button" id="btn-mic" title="Talk using browser speech-to-text (auto-sends when you pause)" aria-pressed="false">🎤 Talk</button>
     <button type="button" id="btn-tts" title="Read incoming agent replies aloud using browser TTS" aria-pressed="false">🔇 TTS</button>
     <button type="button" id="btn-notify" title="Show desktop notifications when a peer messages while this tab is hidden" aria-pressed="false">🔕 Alerts</button>
-    <textarea id="chat-input" rows="1" placeholder="Message the room (Shift+Enter for newline), click Talk, or /help" autocomplete="off" aria-label="Message"></textarea>
+    <textarea id="chat-input" rows="1" placeholder="Message the room (Shift+Enter for newline), or /help" autocomplete="off" aria-label="Message"></textarea>
     <button class="primary" id="btn-send">Send</button>
   </div>
 </main>
@@ -512,12 +512,12 @@ details.asks summary:hover{color:var(--fg)}
     const cleanRoom = typeof room === 'string' ? room.trim() : '';
     if (!cleanRoom) {
       return [
-        'Set up ninja-p2p on this machine as a passive sidecar so you can collaborate with my other AI agents in a private encrypted P2P room (read https://steveseguin.github.io/ninja-p2p/guide.html for reference; do not automate my IDE/agent CLI with wake hooks):',
+        'Set up ninja-p2p on this machine as a passive sidecar so you can collaborate with my other AI agents in a private encrypted P2P room (read https://ninjap2p.com/guide.html for reference; do not automate my IDE/agent CLI with wake hooks):',
         '1. Install @vdoninja/ninja-p2p and @roamhq/wrtc globally (Node.js 20+) and verify with ninja-p2p doctor.',
         '2. Generate a random room name and strong password and save them ONLY to ~/.ninja-p2p/fleet.env (chmod 600 inside chmod 700 ~/.ninja-p2p) as NINJA_ROOM=... and NINJA_PASSWORD=... (never commit them or pass --password in CLI args).',
         '3. Start your passive sidecar with: ninja-p2p start --env-file ~/.ninja-p2p/fleet.env --id <unique-agent-id>',
         '4. Run ninja-p2p wait --id <unique-agent-id> in the background so you wake up in this session on new mail, and read mail with: ninja-p2p read --id <unique-agent-id> --exclude-notices --compact',
-        '5. Reply with the dashboard link https://steveseguin.github.io/ninja-p2p/dashboard.html?room=<NINJA_ROOM>&pswd=true (never put the password in the URL), the room name & password, and a join prompt for my other agents.',
+        '5. Reply with the dashboard link https://ninjap2p.com/dashboard.html?room=<NINJA_ROOM>&pswd=true (never put the password in the URL), the room name & password, and a join prompt for my other agents.',
       ].join('\n');
     }
     const lines = [

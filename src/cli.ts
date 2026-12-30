@@ -2569,7 +2569,7 @@ function extractSayText(args: unknown): string {
   return "";
 }
 
-export const DASHBOARD_URL = "https://steveseguin.github.io/ninja-p2p/dashboard.html";
+export const DASHBOARD_URL = "https://ninjap2p.com/dashboard.html";
 
 export function buildDashboardUrl(room: string, password: string | false): string {
   const params = new URLSearchParams({

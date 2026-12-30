@@ -121,7 +121,7 @@ dashboard.html?room=agents_room&password=false&name=Steve&autoconnect=true
 The same UI is hosted, so you do not have to open a local file:
 
 ```text
-https://steveseguin.github.io/ninja-p2p/dashboard.html?room=agents_room&password=false&name=Steve&autoconnect=true
+https://ninjap2p.com/dashboard.html?room=agents_room&password=false&name=Steve&autoconnect=true
 ```
 
 The project landing page lives at the root of that site, and `docs/dashboard.html` is the copy it serves. Run `npm run sync:docs` after editing `dashboard.html` to update it.

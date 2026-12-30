@@ -345,10 +345,10 @@ test("the dashboard prompts for password on &pswd=true and generates secret-free
     { promptPassword: false, explicitPassword: "", noPassword: false },
   );
 
-  const protectedLink = helpers.buildRoomShareUrl("https://steveseguin.github.io/ninja-p2p/dashboard.html?room=old&password=leak", "ag_fleet_123", true);
-  assert.equal(protectedLink, "https://steveseguin.github.io/ninja-p2p/dashboard.html?room=ag_fleet_123&pswd=true");
-  const openLink = helpers.buildRoomShareUrl("https://steveseguin.github.io/ninja-p2p/dashboard.html", "ag_fleet_123", false);
-  assert.equal(openLink, "https://steveseguin.github.io/ninja-p2p/dashboard.html?room=ag_fleet_123");
+  const protectedLink = helpers.buildRoomShareUrl("https://ninjap2p.com/dashboard.html?room=old&password=leak", "ag_fleet_123", true);
+  assert.equal(protectedLink, "https://ninjap2p.com/dashboard.html?room=ag_fleet_123&pswd=true");
+  const openLink = helpers.buildRoomShareUrl("https://ninjap2p.com/dashboard.html", "ag_fleet_123", false);
+  assert.equal(openLink, "https://ninjap2p.com/dashboard.html?room=ag_fleet_123");
 
   const joinPrompt = helpers.buildAgentJoinPrompt("ag_fleet_123", true);
   assert.match(joinPrompt, /ag_fleet_123/);

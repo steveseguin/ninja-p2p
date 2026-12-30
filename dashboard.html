@@ -91,7 +91,9 @@ input:focus-visible,select:focus-visible{outline:none}
 /* Connection Panel */
 #conn-panel{padding:16px;border-bottom:1px solid var(--border)}
 #conn-panel label{display:block;font-size:12px;font-weight:500;color:var(--fg2);margin:12px 0 4px}
+#conn-panel label.inline-check{display:inline-flex;align-items:center;gap:6px;margin:8px 0 0;cursor:pointer;font-size:12px;font-weight:400;color:var(--fg2);user-select:none}
 #conn-panel input{width:100%}
+#conn-panel input[type=checkbox]{width:auto;margin:0;padding:0;accent-color:var(--accent)}
 #conn-panel .row{display:flex;gap:8px;margin-top:14px}
 #conn-panel .row button{flex:1;min-width:0}
 #conn-panel .status{font-size:12px;color:var(--fg2);margin-top:10px;overflow-wrap:anywhere}
@@ -257,7 +259,8 @@ details.asks summary:hover{color:var(--fg)}
     <input id="inp-room" placeholder="clawd_..." autocomplete="off" spellcheck="false">
     <label for="inp-password">Password</label>
     <input id="inp-password" type="password" placeholder="None" autocomplete="off" spellcheck="false">
-    <div class="hint">Use the same password as the agents, or leave it empty. It is not saved.</div>
+    <label class="inline-check"><input type="checkbox" id="chk-remember-password" checked> Remember password in this browser</label>
+    <div class="hint">Use the same password as the agents, or leave it empty. Saved per room in localStorage while checked.</div>
     <label for="inp-name">Your name</label>
     <input id="inp-name" value="Dashboard" maxlength="64" autocomplete="off">
     <div class="row">
@@ -367,6 +370,7 @@ details.asks summary:hover{color:var(--fg)}
   const btnVoiceClear = $('btn-voice-clear');
   const inpRoom = $('inp-room');
   const inpPassword = $('inp-password');
+  const chkRememberPassword = $('chk-remember-password');
   const inpName = $('inp-name');
 
   // ── URL params ─────────────────────────────────────────────────────────
@@ -377,16 +381,85 @@ details.asks summary:hover{color:var(--fg)}
   if (params.get('name')) inpName.value = params.get('name');
 
   // Restore from localStorage, which can be unavailable in private windows.
+  function getStorage() {
+    try { return window.localStorage; } catch (e) { return null; }
+  }
   function loadSetting(key) {
     try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
   }
   function saveSetting(key, value) {
     try { localStorage.setItem(key, value); } catch (e) { /* storage unavailable */ }
   }
+
+  const ROOM_PASSWORDS_KEY = 'ninja_room_passwords';
+  const REMEMBER_PASSWORD_KEY = 'ninja_remember_password';
+
+  function readRoomPasswordMap(storage) {
+    try {
+      const raw = storage ? storage.getItem(ROOM_PASSWORDS_KEY) : '';
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const out = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof k === 'string' && k && typeof v === 'string' && v) out[k] = v;
+      }
+      return out;
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function loadSavedRoomPassword(room, storage) {
+    const key = typeof room === 'string' ? room.trim() : '';
+    if (!key) return '';
+    const map = readRoomPasswordMap(storage);
+    return map[key] || '';
+  }
+
+  function saveRoomPassword(room, password, remember, storage) {
+    if (!storage) return;
+    const key = typeof room === 'string' ? room.trim() : '';
+    try {
+      storage.removeItem('ninja_password');
+      storage.setItem(REMEMBER_PASSWORD_KEY, remember ? 'true' : 'false');
+      if (!remember) {
+        storage.removeItem(ROOM_PASSWORDS_KEY);
+        return;
+      }
+      if (!key) return;
+      const map = readRoomPasswordMap(storage);
+      const pw = typeof password === 'string' ? password.trim() : '';
+      if (pw && pw !== 'false') {
+        map[key] = pw;
+      } else {
+        delete map[key];
+      }
+      if (Object.keys(map).length === 0) {
+        storage.removeItem(ROOM_PASSWORDS_KEY);
+      } else {
+        storage.setItem(ROOM_PASSWORDS_KEY, JSON.stringify(map));
+      }
+    } catch (e) { /* storage unavailable */ }
+  }
+
+  function clearSavedRoomPasswords(storage) {
+    if (!storage) return;
+    try {
+      storage.removeItem(ROOM_PASSWORDS_KEY);
+      storage.removeItem('ninja_password');
+    } catch (e) { /* storage unavailable */ }
+  }
+
   if (!inpRoom.value) inpRoom.value = loadSetting('ninja_room');
-  // The room password is never stored: this origin is shared with other
-  // pages. Remove the copy that older builds saved.
-  try { localStorage.removeItem('ninja_password'); } catch (e) { /* storage unavailable */ }
+  chkRememberPassword.checked = loadSetting(REMEMBER_PASSWORD_KEY) !== 'false';
+  if (urlPassword === null && chkRememberPassword.checked && inpRoom.value) {
+    const savedPw = loadSavedRoomPassword(inpRoom.value, getStorage());
+    if (savedPw) {
+      inpPassword.value = savedPw;
+      inpPassword.dataset.autofilled = 'true';
+    }
+  }
   if (!inpName.value || inpName.value === 'Dashboard') inpName.value = loadSetting('ninja_name') || 'Dashboard';
 
   // ── Helpers ────────────────────────────────────────────────────────────
@@ -1371,6 +1444,7 @@ details.asks summary:hover{color:var(--fg)}
     // Save to localStorage
     saveSetting('ninja_room', room);
     saveSetting('ninja_name', name);
+    saveRoomPassword(room, pw, chkRememberPassword.checked, getStorage());
 
     statusEl.textContent = 'Connecting...';
     btnConnect.disabled = true;
@@ -2315,6 +2389,35 @@ details.asks summary:hover{color:var(--fg)}
   // ── Event Bindings ─────────────────────────────────────────────────────
   btnConnect.addEventListener('click', doConnect);
   btnDisconnect.addEventListener('click', doDisconnect);
+  chkRememberPassword.addEventListener('change', () => {
+    const storage = getStorage();
+    if (chkRememberPassword.checked) {
+      saveRoomPassword(inpRoom.value, inpPassword.value, true, storage);
+    } else {
+      saveSetting(REMEMBER_PASSWORD_KEY, 'false');
+      clearSavedRoomPasswords(storage);
+    }
+  });
+  inpPassword.addEventListener('input', () => {
+    inpPassword.dataset.autofilled = 'false';
+  });
+  function syncSavedPasswordForRoom() {
+    if (!chkRememberPassword.checked) return;
+    if (inpPassword.value && inpPassword.dataset.autofilled !== 'true') return;
+    const savedPw = loadSavedRoomPassword(inpRoom.value, getStorage());
+    inpPassword.value = savedPw;
+    inpPassword.dataset.autofilled = savedPw ? 'true' : '';
+  }
+  inpRoom.addEventListener('input', syncSavedPasswordForRoom);
+  inpRoom.addEventListener('change', syncSavedPasswordForRoom);
+  [inpRoom, inpPassword, inpName].forEach((el) => {
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing && !connected && !btnConnect.disabled) {
+        e.preventDefault();
+        doConnect();
+      }
+    });
+  });
   btnSend.addEventListener('click', () => { stopSpeaking(); handleInput(); });
   btnMic.addEventListener('click', () => {
     if (micActive) {

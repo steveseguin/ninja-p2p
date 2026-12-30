@@ -153,5 +153,57 @@ test("the dashboard supports browser microphone STT, live voice_partial streamin
   assert.equal(helpers.mergeTranscriptSegments("", "world"), "world");
 });
 
+test("the dashboard remembers room passwords per room in localStorage and clears them when unchecked", () => {
+  assert.match(rootDashboard, /id="chk-remember-password" checked/);
+  assert.match(rootDashboard, /saveRoomPassword\(room, pw, chkRememberPassword\.checked, getStorage\(\)\)/);
+  assert.match(rootDashboard, /clearSavedRoomPasswords\(storage\)/);
+
+  const start = rootDashboard.indexOf("const ROOM_PASSWORDS_KEY = 'ninja_room_passwords';");
+  const end = rootDashboard.indexOf("if (!inpRoom.value) inpRoom.value = loadSetting('ninja_room');");
+  assert.ok(start !== -1 && end > start, "room password helper block must exist in dashboard.html");
+  const helperCode = rootDashboard.slice(start, end);
+  const helpers = new Function(
+    `${helperCode}\nreturn { ROOM_PASSWORDS_KEY, REMEMBER_PASSWORD_KEY, readRoomPasswordMap, loadSavedRoomPassword, saveRoomPassword, clearSavedRoomPasswords };`,
+  )() as {
+    ROOM_PASSWORDS_KEY: string;
+    REMEMBER_PASSWORD_KEY: string;
+    readRoomPasswordMap: (storage: unknown) => Record<string, string>;
+    loadSavedRoomPassword: (room: string, storage: unknown) => string;
+    saveRoomPassword: (room: string, password: string, remember: boolean, storage: unknown) => void;
+    clearSavedRoomPasswords: (storage: unknown) => void;
+  };
+
+  const store = new Map<string, string>([["ninja_password", "legacy-secret"]]);
+  const mockStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => { store.set(k, String(v)); },
+    removeItem: (k: string) => { store.delete(k); },
+  };
+
+  helpers.saveRoomPassword("room_alpha", "pw-alpha", true, mockStorage);
+  helpers.saveRoomPassword("room_beta", "pw-beta", true, mockStorage);
+  assert.equal(store.has("ninja_password"), false, "legacy single-key password is cleaned up");
+  assert.equal(helpers.loadSavedRoomPassword("room_alpha", mockStorage), "pw-alpha");
+  assert.equal(helpers.loadSavedRoomPassword("room_beta", mockStorage), "pw-beta");
+  assert.equal(helpers.loadSavedRoomPassword("room_other", mockStorage), "");
+
+  // Joining a room with empty password or "false" removes only that room's saved password.
+  helpers.saveRoomPassword("room_alpha", "", true, mockStorage);
+  assert.equal(helpers.loadSavedRoomPassword("room_alpha", mockStorage), "");
+  assert.equal(helpers.loadSavedRoomPassword("room_beta", mockStorage), "pw-beta");
+
+  // Unchecking Remember password removes all saved room passwords and records opt-out.
+  helpers.saveRoomPassword("room_beta", "pw-beta", false, mockStorage);
+  assert.equal(helpers.loadSavedRoomPassword("room_beta", mockStorage), "");
+  assert.equal(store.get(helpers.REMEMBER_PASSWORD_KEY), "false");
+  assert.equal(store.has(helpers.ROOM_PASSWORDS_KEY), false);
+
+  // Corrupted storage JSON degrades safely to empty map.
+  store.set(helpers.ROOM_PASSWORDS_KEY, "{not-valid-json");
+  assert.deepEqual(helpers.readRoomPasswordMap(mockStorage), {});
+  helpers.clearSavedRoomPasswords(mockStorage);
+  assert.equal(store.has(helpers.ROOM_PASSWORDS_KEY), false);
+});
+
 
 

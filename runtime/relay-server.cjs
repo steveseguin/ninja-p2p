@@ -24,7 +24,7 @@ async function startRelayServer(options = {}) {
   }
   const expectedAuth = crypto.createHash('sha256').update(`Bearer ${token}`).digest();
   const rooms = new Map();
-  const responses = new Set();
+  const responses = new Map();
   const sockets = new Set();
   let closing = false;
   let closePromise;
@@ -87,6 +87,7 @@ async function startRelayServer(options = {}) {
       if (room.waiters.size >= 32 || responses.size >= 128) return json(res, 429, { error: 'relay_reader_limit' });
       const finish = () => {
         cleanup();
+        if (closing || res.writableEnded || res.destroyed) return;
         const next = readEvents(room, cursor);
         json(res, next.error ? 409 : 200, next);
       };
@@ -98,7 +99,7 @@ async function startRelayServer(options = {}) {
       };
       const timer = setTimeout(finish, wait);
       room.waiters.add(finish);
-      responses.add(res);
+      responses.set(res, cleanup);
       res.on('close', cleanup);
       return;
     }
@@ -177,7 +178,10 @@ async function startRelayServer(options = {}) {
       clearInterval(cleanup);
       closePromise = new Promise((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());
-        for (const res of responses) res.destroy();
+        for (const [res, cleanupWaiter] of Array.from(responses.entries())) {
+          cleanupWaiter();
+          res.destroy();
+        }
         for (const socket of sockets) socket.destroy();
       });
       return closePromise;

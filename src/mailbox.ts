@@ -47,16 +47,21 @@ export async function callMailbox(config: MailboxConfig, name: string, args: Rec
   if (!reader) throw new Error("Empty mailbox response");
   const chunks: Uint8Array[] = [];
   let size = 0;
+  let tooLarge = false;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > 2 * 1024 * 1024) throw new Error("Mailbox response too large");
+      if (size > 2 * 1024 * 1024) {
+        tooLarge = true;
+        throw new Error("Mailbox response too large");
+      }
       chunks.push(value);
     }
-  } catch {
+  } catch (error) {
     await reader.cancel().catch(() => {});
+    if (tooLarge) throw error;
     throw new Error("Incomplete mailbox response; retry sends with the same request key");
   }
   let data;

@@ -89,6 +89,10 @@ async function executeAgent(job: AgentJob, dir: string): Promise<AgentResult> {
       };
       const timeout = setTimeout(() => stop("Agent time limit reached; review its work before retrying"), job.timeoutSeconds * 1000);
       const cancel = setInterval(() => { if (existsSync(path.join(dir, "cancel.json"))) stop("Cancellation requested; agent process stopped"); }, 500);
+      const parseOpenCodeLine = (line: string) => {
+        if (!line.trim()) return;
+        try { const event = JSON.parse(line); if (event.type === "text" && typeof event.part?.text === "string") lastText = event.part.text; if (event.type === "error") failure = "OpenCode reported a failed turn; inspect events.jsonl"; } catch { /* Non-event diagnostic output. */ }
+      };
       const consume = (buffer: Buffer, fd: number) => {
         bytes += buffer.length;
         if (bytes > 8 * 1024 * 1024) { stop("Agent log limit reached; review its work before retrying"); return; }
@@ -98,14 +102,22 @@ async function executeAgent(job: AgentJob, dir: string): Promise<AgentResult> {
         let index;
         while ((index = pending.indexOf("\n")) !== -1) {
           const line = pending.slice(0, index); pending = pending.slice(index + 1);
-          try { const event = JSON.parse(line); if (event.type === "text" && typeof event.part?.text === "string") lastText = event.part.text; if (event.type === "error") failure = "OpenCode reported a failed turn; inspect events.jsonl"; } catch { /* Non-event diagnostic output. */ }
+          parseOpenCodeLine(line);
         }
       };
       child.stdout.on("data", chunk => consume(chunk, out)); child.stderr.on("data", chunk => consume(chunk, err));
       child.stdin.on("error", () => {});
       child.stdin.end(job.prompt);
       child.on("error", error => { clearTimeout(timeout); clearInterval(cancel); reject(error); });
-      child.on("close", code => { clearTimeout(timeout); clearInterval(cancel); if (failure || code !== 0) reject(new Error(failure || `Agent exited with code ${code}; inspect stderr.log`)); else resolve(); });
+      child.on("close", code => {
+        clearTimeout(timeout); clearInterval(cancel);
+        if (job.agent === "opencode") {
+          pending += decoder.end();
+          parseOpenCodeLine(pending);
+          pending = "";
+        }
+        if (failure || code !== 0) reject(new Error(failure || `Agent exited with code ${code}; inspect stderr.log`)); else resolve();
+      });
     });
   } finally { closeSync(out); closeSync(err); }
   return parseAgentResult(job.agent === "codex" ? readFileSync(finalFile, "utf8") : lastText);

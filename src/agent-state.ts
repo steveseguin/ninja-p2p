@@ -334,6 +334,7 @@ export function takeInboxMessages(
     const visible = excludeNotices ? items.filter((item) => !isPeerLifecycleNotice(item.envelope)) : items;
     return visible.slice(0, count);
   }
+  if (count === 0) return [];
   const taken: InboxMessage[] = [];
   for (const item of items) {
     const isNotice = excludeNotices && isPeerLifecycleNotice(item.envelope);

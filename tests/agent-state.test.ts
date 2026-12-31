@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import http from "node:http";
+import { createRequire } from "node:module";
 import test from "node:test";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import { callMailbox } from "../src/mailbox.js";
 
 import {
   getInboxSummary,
@@ -421,5 +424,88 @@ test("getInboxSummary reports senders and stale sessions", () => {
     ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("takeInboxMessages with excludeNotices respects zero count without archiving notices", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-p2p-notices-"));
+  try {
+    const notice1 = { ...createEnvelope(identity, "event", { kind: "peer_discovered" }), ts: 1 };
+    const chat1 = { ...createEnvelope(identity, "chat", { text: "first" }), ts: 2 };
+    const notice2 = { ...createEnvelope(identity, "event", { kind: "peer_updated" }), ts: 3 };
+    for (const msg of [notice1, chat1, notice2]) storeInboxMessage(dir, msg);
+
+    assert.deepEqual(takeInboxMessages(dir, 0, false, { excludeNotices: true }), []);
+    assert.equal(readdirSync(path.join(dir, "inbox")).length, 3, "zero read must not archive notices");
+    assert.equal(readdirSync(path.join(dir, "archive")).length, 0);
+
+    const first = takeInboxMessages(dir, 1, false, { excludeNotices: true });
+    assert.deepEqual(first.map((item) => item.envelope.id), [chat1.id]);
+    assert.equal(readdirSync(path.join(dir, "inbox")).length, 0, "positive count read still archives skipped notices");
+    assert.equal(readdirSync(path.join(dir, "archive")).length, 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("callMailbox preserves response-too-large errors instead of suggesting retry", async () => {
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end("x".repeat(2 * 1024 * 1024 + 64));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  try {
+    await assert.rejects(
+      callMailbox({ url: `http://127.0.0.1:${address.port}`, token: "a".repeat(43) }, "get_mailbox", {}),
+      /Mailbox response too large/,
+    );
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("HttpRelayTransport re-announce clears prior heartbeat and relay close clears long-poll waiters", async () => {
+  const requireHere = createRequire(import.meta.url);
+  const { HttpRelayTransport } = requireHere("../runtime/http-relay.cjs");
+  const { startRelayServer } = requireHere("../runtime/relay-server.cjs");
+  const token = "t".repeat(32);
+  const key = "b".repeat(64);
+  const relay = await startRelayServer({ port: 0, token });
+  const transport = new HttpRelayTransport({
+    room: "announce_guard_room",
+    relayUrl: `http://127.0.0.1:${relay.port}`,
+    relayToken: token,
+    relayKey: key,
+  });
+  transport.on("error", () => {});
+  try {
+    await transport.connect();
+    await transport.announce({ streamID: "peer_1" });
+    const firstHb = transport.heartbeat;
+    assert.ok(firstHb);
+    await transport.announce({ streamID: "peer_1" });
+    const secondHb = transport.heartbeat;
+    assert.notEqual(firstHb, secondHb);
+    assert.equal(firstHb._destroyed, true, "re-announce must clear previous heartbeat timer");
+    assert.equal(transport.reading, true);
+
+    const room = "a".repeat(64);
+    const init = await fetch(`http://127.0.0.1:${relay.port}/v1/rooms/${room}/events`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const { cursor } = (await init.json()) as { cursor: string };
+    const poll = fetch(
+      `http://127.0.0.1:${relay.port}/v1/rooms/${room}/events?after=${encodeURIComponent(cursor)}&wait_ms=25000`,
+      { headers: { authorization: `Bearer ${token}` } },
+    ).catch(() => "closed");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    transport.disconnect();
+    await relay.close();
+    await poll;
+  } finally {
+    transport.disconnect();
+    await relay.close().catch(() => {});
   }
 });

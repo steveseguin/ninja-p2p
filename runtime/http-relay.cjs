@@ -51,6 +51,7 @@ class HttpRelayTransport extends EventEmitter {
     this.pending = [];
     this.pendingBytes = 0;
     this.sending = false;
+    this.reading = false;
     this.heartbeat = null;
     this.retryTimer = null;
     this.retryResolve = null;
@@ -152,6 +153,7 @@ class HttpRelayTransport extends EventEmitter {
     this.streamID = options.streamID;
     await this.request('POST', '', this.seal('hello', { request_reply: true }));
     if (this.closed) return;
+    if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = setInterval(() => {
       if (this.connected) this.enqueue(this.seal('hello', null));
       for (const [uuid, peer] of this.peers) {
@@ -161,7 +163,12 @@ class HttpRelayTransport extends EventEmitter {
         }
       }
     }, 10000);
-    this.readLoop().catch(() => { if (!this.closed) this.event('error', { error: 'relay reader stopped' }); });
+    if (!this.reading) {
+      this.reading = true;
+      this.readLoop()
+        .catch(() => { if (!this.closed) this.event('error', { error: 'relay reader stopped' }); })
+        .finally(() => { this.reading = false; });
+    }
   }
 
   // Every holder of the room key participates. A target selects delivery; it is
@@ -272,7 +279,7 @@ class HttpRelayTransport extends EventEmitter {
         const response = error.response;
         if (error.status === 409 && response && response.error === 'relay_history_lost' && typeof response.cursor === 'string') {
           this.cursor = response.cursor;
-          for (const uuid of this.peers.keys()) this.event('peerDisconnected', { uuid });
+          for (const [uuid, peer] of this.peers) this.event('peerDisconnected', { uuid, streamID: peer.streamID });
           this.peers.clear();
           this.event('relayGap', { reason: 'relay_history_lost' });
           this.enqueue(this.seal('hello', { request_reply: true }));

@@ -509,3 +509,104 @@ test("HttpRelayTransport re-announce clears prior heartbeat and relay close clea
     await relay.close().catch(() => {});
   }
 });
+
+test("readJsonFile retries transient Windows sharing violations instead of returning null", { skip: process.platform !== "win32" }, (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ninja-state-readlock-"));
+  const readFile = fs.readFileSync;
+  try {
+    writePeersSnapshot(dir, [{ streamId: "peer_a", connected: true }]);
+    let attempts = 0;
+    t.mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
+      if (++attempts < 3) throw Object.assign(new Error("sharing violation"), { code: "EBUSY" });
+      return readFile(...args);
+    });
+    syncBuiltinESMExports();
+    const peers = readPeersSnapshot(dir);
+    assert.equal(attempts, 3);
+    assert.deepEqual(peers, [{ streamId: "peer_a", connected: true }]);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("HttpRelayTransport.sendData preserves Uint8Array and sliced ArrayBufferView as binary frames", () => {
+  const requireHere = createRequire(import.meta.url);
+  const { HttpRelayTransport } = requireHere("../runtime/http-relay.cjs");
+  const token = "t".repeat(32);
+  const key = "c".repeat(64);
+  const sender = new HttpRelayTransport({
+    room: "binary_view_room",
+    relayUrl: "http://127.0.0.1:8790",
+    relayToken: token,
+    relayKey: key,
+  });
+  const receiver = new HttpRelayTransport({
+    room: "binary_view_room",
+    relayUrl: "http://127.0.0.1:8790",
+    relayToken: token,
+    relayKey: key,
+  });
+  try {
+    sender.connected = true;
+    sender.streamID = "peer_send";
+    sender.peers.set(receiver.uuid, { streamID: "peer_recv", seen: Date.now() });
+    // Prevent network flush while inspecting sealed wire events.
+    sender.sending = true;
+
+    const backing = new Uint8Array([0xaa, 0xbb, 0x01, 0x02, 0x03, 0x04, 0xcc]);
+    const slice = backing.subarray(2, 6);
+    assert.equal(sender.sendData(slice, receiver.uuid), true);
+    assert.equal(sender.pending.length, 1);
+
+    const opened = receiver.open(sender.pending[0].event);
+    assert.equal(opened.kind, "binary");
+    assert.deepEqual(Buffer.from(opened.data, "base64"), Buffer.from([0x01, 0x02, 0x03, 0x04]));
+  } finally {
+    sender.disconnect();
+    receiver.disconnect();
+  }
+});
+
+test("relay server closes keep-alive connection cleanly on 413 event_too_large", async () => {
+  const requireHere = createRequire(import.meta.url);
+  const { startRelayServer } = requireHere("../runtime/relay-server.cjs");
+  const token = "t".repeat(32);
+  const relay = await startRelayServer({ port: 0, token });
+  try {
+    const room = "d".repeat(64);
+    const oversized = "x".repeat(768 * 1024 + 1024);
+    const res = await new Promise<{ status: number; connection: string | undefined; body: string }>((resolve, reject) => {
+      const req = http.request({
+        host: "127.0.0.1",
+        port: relay.port,
+        path: `/v1/rooms/${room}/events`,
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(oversized),
+          connection: "keep-alive",
+        },
+      }, (resp) => {
+        const chunks: Buffer[] = [];
+        resp.on("data", (c) => chunks.push(c));
+        resp.on("end", () => resolve({
+          status: resp.statusCode ?? 0,
+          connection: resp.headers.connection,
+          body: Buffer.concat(chunks).toString("utf8"),
+        }));
+      });
+      req.on("error", () => {
+        // ECONNRESET after 413 response on write is acceptable if response already arrived.
+      });
+      req.end(oversized);
+    });
+    assert.equal(res.status, 413);
+    assert.equal(res.connection, "close");
+    assert.deepEqual(JSON.parse(res.body), { error: "event_too_large" });
+  } finally {
+    await relay.close();
+  }
+});

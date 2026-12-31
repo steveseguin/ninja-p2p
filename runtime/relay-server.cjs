@@ -112,7 +112,8 @@ async function startRelayServer(options = {}) {
     for await (const chunk of req) {
       bytes += chunk.length;
       if (bytes > MAX_BODY_BYTES) {
-        json(res, 413, { error: 'event_too_large' });
+        res.writeHead(413, { 'content-type': 'application/json', 'cache-control': 'no-store', connection: 'close' });
+        res.end(JSON.stringify({ error: 'event_too_large' }));
         return;
       }
       chunks.push(chunk);

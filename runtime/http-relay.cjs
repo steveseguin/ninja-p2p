@@ -182,8 +182,13 @@ class HttpRelayTransport extends EventEmitter {
     const uuid = typeof target === 'string' ? target : target && target.uuid;
     if (!this.hasOpenDataChannel(uuid)) return false;
     if (target && typeof target === 'object' && !uuid) return false;
-    const binary = Buffer.isBuffer(data) || data instanceof ArrayBuffer;
-    const event = this.seal(binary ? 'binary' : 'data', binary ? Buffer.from(data).toString('base64') : data, uuid);
+    const isView = ArrayBuffer.isView(data);
+    const binary = Buffer.isBuffer(data) || data instanceof ArrayBuffer || isView;
+    const encoded = !binary ? data
+      : Buffer.isBuffer(data) ? data.toString('base64')
+      : isView ? Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64')
+      : Buffer.from(data).toString('base64');
+    const event = this.seal(binary ? 'binary' : 'data', encoded, uuid);
     const envelope = data && data.v === 1 && data.id ? data : null;
     const ok = this.enqueue(event, envelope ? { message_id: envelope.id, type: envelope.type } : null);
     this.lastMessageId = ok ? event.id : null;

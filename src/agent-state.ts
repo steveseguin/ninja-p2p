@@ -550,11 +550,19 @@ function nextQueuedActionTimestamp(): number {
 }
 
 function readJsonFile<T>(filePath: string): T | null {
-  try {
-    const raw = readFileSync(filePath, "utf8");
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const raw = readFileSync(filePath, "utf8");
+      return JSON.parse(raw) as T;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform === "win32" && attempt < 5 &&
+          ["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+        continue;
+      }
+      return null;
+    }
   }
 }
 
